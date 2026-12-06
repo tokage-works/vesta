@@ -3,12 +3,34 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: vi.fn() }));
+/** Names of the files each folder lists (none unless a test says so). */
+const listed = vi.hoisted(() => new Map<string, string[]>());
+
 vi.mock("../api/backend", () => ({
   backend: {
     listFolder: vi.fn(async (location: string) => ({
       folder: { location, displayName: location, fsPath: location },
-      entries: [],
+      entries: (listed.get(location) ?? []).map((name) => ({
+        name,
+        location: `${location}\\${name}`,
+        isFolder: false,
+        isLink: false,
+      })),
     })),
+    // A name with a dot is a file in the folder before its last "\".
+    resolveLocation: vi.fn(async (input: string) => {
+      const folder = (location: string) => ({
+        location,
+        displayName: location,
+        fsPath: location,
+        parent: null,
+        syncRoot: false,
+        syncRootPath: null,
+      });
+      if (!input.includes(".")) return { kind: "folder", folder: folder(input) };
+      return { kind: "file", location: input, parent: folder(input.slice(0, input.lastIndexOf("\\"))) };
+    }),
+    openItems: vi.fn(async () => {}),
     diskFree: vi.fn(async () => null),
     watchFolders: vi.fn(async () => {}),
     writeState: vi.fn(async () => {}),
@@ -87,6 +109,7 @@ const MENU: MenuItem[] = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  listed.clear();
   windowBlur(); // forgets a half-pressed Alt of the test before
   setState({
     tabs: { tabs: [tab("a"), tab("b", false)], currentId: "a" },
@@ -193,6 +216,65 @@ describe("dialog", () => {
     keyDown(key("Alt", { altKey: true }));
     expect(keyUp("Alt")).toBe(false);
     dispatch({ type: "item", item: { command: "Current.Close" }, mods: none });
+    expect(tabIds()).toEqual(["a", "b"]);
+  });
+});
+
+describe("a file given as a location", () => {
+  const paneOf = (location: string) => {
+    const s = getState();
+    const t = s.tabs.tabs.find((x) => x.location === location);
+    return t ? { id: t.id, pane: s.panes[t.id] } : undefined;
+  };
+  const selectedIn = (location: string) => [...(paneOf(location)?.pane.selected ?? [])];
+
+  beforeEach(() => {
+    listed.set("C:\\a", ["x.txt", "y.txt", "z.txt"]);
+    listed.set("C:\\b", ["f.txt", "g.txt"]);
+    listed.set("C:\\new", ["e.txt", "f.txt"]);
+  });
+
+  it("File.Open opens the folder it is in, in a new current tab, with the file selected", async () => {
+    setState({ dialog: { kind: "location" } });
+    dispatch({ type: "dialog.confirm", text: "C:\\new\\f.txt", mods: none });
+    await vi.waitFor(() => expect(selectedIn("C:\\new")).toEqual(["C:\\new\\f.txt"]));
+    expect(getState().tabs.currentId).toBe(paneOf("C:\\new")?.id);
+    expect(paneOf("C:\\new")?.pane.cursor).toBe("C:\\new\\f.txt");
+    expect(backend.openItems).not.toHaveBeenCalled();
+  });
+
+  it("File.Open uses the tab already open on that folder", async () => {
+    setState({ dialog: { kind: "location" } });
+    dispatch({ type: "dialog.confirm", text: "C:\\b\\g.txt", mods: none });
+    await vi.waitFor(() => expect(selectedIn("C:\\b")).toEqual(["C:\\b\\g.txt"]));
+    expect(tabIds()).toEqual(["a", "b"]);
+    expect(getState().tabs.currentId).toBe("b");
+  });
+
+  it("selects the listed item even when typed in another case", async () => {
+    setState({ dialog: { kind: "location" } });
+    dispatch({ type: "dialog.confirm", text: "C:\\new\\F.TXT", mods: none });
+    await vi.waitFor(() => expect(selectedIn("C:\\new")).toEqual(["C:\\new\\f.txt"]));
+  });
+
+  it("the address bar only selects a file of the folder the pane shows", async () => {
+    dispatch({ type: "address.commit", id: "a", text: "C:\\a\\y.txt", mods: none });
+    await vi.waitFor(() => expect(selectedIn("C:\\a")).toEqual(["C:\\a\\y.txt"]));
+    expect(tabIds()).toEqual(["a", "b"]);
+    expect(backend.openItems).not.toHaveBeenCalled();
+  });
+
+  it("Current.Go.Location moves the pane to the file's folder and selects the file", async () => {
+    setState({ dialog: { kind: "goLocation" } });
+    dispatch({ type: "dialog.confirm", text: "C:\\new\\e.txt", mods: none });
+    await vi.waitFor(() => expect(getState().panes.a.selected).toEqual(new Set(["C:\\new\\e.txt"])));
+    expect(getState().tabs.tabs.find((t) => t.id === "a")?.location).toBe("C:\\new");
+    expect(tabIds()).toEqual(["a", "b"]);
+  });
+
+  it("a link bar item still runs a file", async () => {
+    dispatch({ type: "item", item: { path: "C:\\new\\f.txt" }, mods: none });
+    await vi.waitFor(() => expect(backend.openItems).toHaveBeenCalledWith(["C:\\new\\f.txt"]));
     expect(tabIds()).toEqual(["a", "b"]);
   });
 });

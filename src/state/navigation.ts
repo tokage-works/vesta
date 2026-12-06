@@ -7,7 +7,7 @@ import { externalAction, inPaneAction, NO_MODS, type Action, type Mods } from ".
 import { sameLocation } from "../model/paths";
 import * as T from "../model/tabs";
 import { getViewFor } from "./folderViews";
-import { loadInto } from "./loading";
+import { loadInto, reloadPane } from "./loading";
 import { setMessage } from "./message";
 import { emptyPane, getState, setState } from "./store";
 
@@ -28,13 +28,18 @@ export function makeTab(folder: Pick<FolderInfo, "location" | "displayName" | "f
   };
 }
 
-/** Opens `folder` in a new tab (or an existing one) according to `action`. */
-async function openInTab(folder: FolderInfo, action: Action) {
+/**
+ * Opens `folder` in a new tab (or an existing one) according to `action`. `select` (an item of
+ * the folder) becomes the only selected item there.
+ */
+async function openInTab(folder: FolderInfo, action: Action, select?: string) {
   const st = getState();
   if (!st.options.OpenDups) {
     const existing = st.tabs.tabs.find((t) => sameLocation(t.location, folder.location));
     if (existing) {
       setState({ tabs: T.reuseTab(st.tabs, existing.id, action) });
+      // Read again so the item is listed even if it is new; folded with the reload of a tab just shown.
+      if (select) await reloadPane(existing.id, select);
       return existing.id;
     }
   }
@@ -43,7 +48,7 @@ async function openInTab(folder: FolderInfo, action: Action) {
     tabs: T.addTab(s.tabs, tab, action, s.options.Insert),
     panes: { ...s.panes, [tab.id]: emptyPane(getViewFor(folder.location)) },
   }));
-  await loadInto(tab.id, folder.location);
+  await loadInto(tab.id, folder.location, { select });
   return tab.id;
 }
 
@@ -64,17 +69,39 @@ export async function openNewTabs(folders: FolderInfo[]) {
 }
 
 /**
- * Opens what the user typed or a settings file names: a file is run, a folder is opened. With
- * `paneId` the folder opens from that pane (address bar, Current.Go.Location); without, from
- * outside every pane (link bar, File.Open, MRU, command line). False when it could not be opened;
- * the reason is then in the status bar.
+ * What a file given as a location does: `run` runs it (link bar, link.xml), `select` opens the
+ * folder it is in with the file selected (File.Open, Current.Go.Location, address bar, command
+ * line; docs/spec/navigation.md「場所としてファイルを入れたとき」).
  */
-export async function openInput(input: string, mods: Mods = NO_MODS, paneId?: string | null): Promise<boolean> {
+export type FileOpening = "run" | "select";
+
+/**
+ * Opens what the user typed or a settings file names: a folder is opened, a file is run or shown
+ * (`file`). With `paneId` the folder opens from that pane (address bar, Current.Go.Location);
+ * without, from outside every pane (link bar, File.Open, MRU, command line). False when it could
+ * not be opened; the reason is then in the status bar.
+ */
+export async function openInput(
+  input: string,
+  mods: Mods = NO_MODS,
+  paneId?: string | null,
+  file: FileOpening = "run",
+): Promise<boolean> {
   try {
     const r = await backend.resolveLocation(input);
-    if (r.kind === "file") await backend.openItems([r.location]);
-    else if (paneId) await navigate(paneId, r.folder.location, mods, "goto", r.folder);
-    else await openInTab(r.folder, externalAction(mods));
+    if (r.kind === "folder") {
+      if (paneId) await navigate(paneId, r.folder.location, mods, "goto", r.folder);
+      else await openInTab(r.folder, externalAction(mods));
+    } else if (file === "run") {
+      await backend.openItems([r.location]);
+    } else if (!r.parent) {
+      setMessage(`${input}: ファイルのあるフォルダが分かりません`);
+      return false;
+    } else if (paneId) {
+      await navigate(paneId, r.parent.location, mods, "goto", r.parent, r.location);
+    } else {
+      await openInTab(r.parent, externalAction(mods), r.location);
+    }
     return true;
   } catch (e) {
     setMessage(`${input}: ${errorText(e)}`);
@@ -83,8 +110,8 @@ export async function openInput(input: string, mods: Mods = NO_MODS, paneId?: st
 }
 
 /** Opens user input from outside a pane. */
-export async function openExternal(input: string, mods: Mods = NO_MODS) {
-  await openInput(input, mods);
+export async function openExternal(input: string, mods: Mods = NO_MODS, file: FileOpening = "run") {
+  await openInput(input, mods, null, file);
 }
 
 /** Tab.New: This PC in a new tab that becomes current; the shown tabs stay (docs/spec/commands.md). */
@@ -116,7 +143,8 @@ type NavKind = "goto" | "back" | "forward" | "up";
 
 /**
  * Moves pane `tabId` to `location` following the in-pane action table. `known` is the folder at
- * `location` when the caller has already resolved it.
+ * `location` when the caller has already resolved it; `select` (an item of it) becomes the only
+ * selected item there.
  */
 export async function navigate(
   tabId: string,
@@ -124,14 +152,19 @@ export async function navigate(
   mods: Mods = NO_MODS,
   kind: NavKind = "goto",
   known?: FolderInfo,
+  select?: string,
 ) {
   const tab = getState().tabs.tabs.find((t) => t.id === tabId);
   if (!tab) return;
   const action = inPaneAction(mods, tab.locked);
   if (action === "goto" || action === "gotoAlways") {
-    if (kind === "goto" && sameLocation(tab.location, location)) return;
+    if (kind === "goto" && sameLocation(tab.location, location)) {
+      // Already there: only the item is selected (read again, in case it is new).
+      if (select) await reloadPane(tabId, select);
+      return;
+    }
     const prev = tab.location;
-    const folder = await loadInto(tabId, location, { select: kind === "up" ? prev : null });
+    const folder = await loadInto(tabId, location, { select: kind === "up" ? prev : (select ?? null) });
     if (!folder) return;
     const info = { location: folder.location, displayName: folder.displayName, fsPath: folder.fsPath };
     setState((s) => ({
@@ -144,11 +177,11 @@ export async function navigate(
   }
   try {
     if (known) {
-      await openInTab(known, action);
+      await openInTab(known, action, select);
       return;
     }
     const r = await backend.resolveLocation(location);
-    if (r.kind === "folder") await openInTab(r.folder, action);
+    if (r.kind === "folder") await openInTab(r.folder, action, select);
   } catch (e) {
     setMessage(`${location}: ${errorText(e)}`);
   }

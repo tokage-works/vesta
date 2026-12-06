@@ -22,7 +22,7 @@ menu.xml、tool.xml、status.xml、keyboard-form.xml、keyboard-folder.xml の `
 
 | コマンド | 動作 |
 |---|---|
-| `File.Open` | 場所を入力して開く |
+| `File.Open` | 場所を入力して開く。ファイルなら、そのフォルダを開いてファイルを選択する（実行しない） |
 | `File.MRU` | 最後に閉じたフォルダを開き直す。ツールバーに置くと、閉じたフォルダの一覧を出すドロップダウンが付く |
 | `Current.NewFolder` | 新しいフォルダーを作り、名前の変更に入る |
 | `Current.New` | 名前を入力して作る。拡張子があればファイル、なければフォルダ |
@@ -61,7 +61,7 @@ menu.xml、tool.xml、status.xml、keyboard-form.xml、keyboard-folder.xml の `
 | `Current.Go.Back` | 戻る |
 | `Current.Go.Forward` | 進む |
 | `Current.Go.Up` | 上のフォルダへ |
-| `Current.Go.Location` | 場所を入力して移動する |
+| `Current.Go.Location` | 場所を入力して移動する。ファイルなら、そのフォルダへ移動してファイルを選択する（実行しない） |
 | `Address.Focus` | アドレスバーへフォーカスを移す |
 
 ## 表示

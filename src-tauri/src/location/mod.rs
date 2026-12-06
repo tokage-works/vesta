@@ -55,8 +55,11 @@ pub fn resolve(input: &str) -> Result<Resolved, String> {
             folder: info_from_item(&item)?,
         })
     } else {
+        // The folder the file is in, to open it with the file selected (docs/spec/navigation.md).
+        let parent = unsafe { item.GetParent() }.ok().and_then(|p| info_from_item(&p).ok());
         Ok(Resolved::File {
             location: location_of(&item)?,
+            parent,
         })
     }
 }
@@ -185,7 +188,12 @@ mod tests {
         let file = d.path().join("a.txt");
         std::fs::write(&file, b"x").unwrap();
         match resolve(&file.to_string_lossy()).unwrap() {
-            Resolved::File { location } => assert!(location.to_lowercase().ends_with("a.txt")),
+            Resolved::File { location, parent } => {
+                assert!(location.to_lowercase().ends_with("a.txt"));
+                // The folder the file is in: the temporary folder itself.
+                let parent = parent.expect("a file in a folder has a parent");
+                assert!(parent.location.eq_ignore_ascii_case(&f.location));
+            }
             other => panic!("{other:?}"),
         }
         assert!(resolve(&d.path().join("nope").to_string_lossy()).is_err());

@@ -59,7 +59,9 @@ export interface Listing {
   elapsedMs: number;
 }
 
-export type Resolved = { kind: "folder"; folder: FolderInfo } | { kind: "file"; location: string };
+/** For a file, `parent` is the folder it is in (null when that cannot be had). */
+export type Resolved =
+  { kind: "folder"; folder: FolderInfo } | { kind: "file"; location: string; parent: FolderInfo | null };
 
 export interface DiskFree {
   label: string;

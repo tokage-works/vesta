@@ -14,9 +14,9 @@ import { flushState, restoreSession, saveSessionSoon, sessionRestored } from "./
 import { getState, setState, useStore } from "./store";
 import { paneLocation, syncWatches } from "./watching";
 
-/** Opens folders (and runs files) named on a command line, one after another. */
+/** Opens folders named on a command line, one after another; a file is shown selected in its folder. */
 async function openPaths(paths: string[]) {
-  for (const p of paths) await openExternal(p);
+  for (const p of paths) await openExternal(p, undefined, "select");
 }
 
 let started = false;

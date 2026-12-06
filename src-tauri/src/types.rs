@@ -93,8 +93,14 @@ pub struct ExplorerTarget {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Resolved {
-    Folder { folder: FolderInfo },
-    File { location: String },
+    Folder {
+        folder: FolderInfo,
+    },
+    /// `parent`: the folder the file is in, when it can be had.
+    File {
+        location: String,
+        parent: Option<FolderInfo>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

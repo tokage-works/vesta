@@ -40,9 +40,11 @@ export async function loadInto(
     if (stale()) return null;
     const entries = uniqueByLocation(listing.entries);
     const locs = new Set(entries.map((e) => e.location));
+    // `select` may be written as typed (another case): take the listed item's own location.
+    const wanted = opts.select;
+    const select = wanted ? (entries.find((e) => sameLocation(e.location, wanted))?.location ?? null) : null;
     updatePane(tabId, (p) => {
       // `select` (when listed) becomes the only selected item; otherwise keep what is still there.
-      const select = opts.select && locs.has(opts.select) ? opts.select : null;
       const kept = select
         ? new Set([select])
         : opts.keepSelection
@@ -118,7 +120,7 @@ async function reloadNow(tabId: string, select?: string): Promise<void> {
   }
   const tab = getState().tabs.tabs.find((t) => t.id === tabId);
   if (!tab) return;
-  const folder = await loadInto(tabId, tab.location);
+  const folder = await loadInto(tabId, tab.location, { select });
   if (folder) {
     const info = { location: folder.location, displayName: folder.displayName, fsPath: folder.fsPath };
     setState((s) => ({ tabs: T.renameTab(s.tabs, tabId, info) }));

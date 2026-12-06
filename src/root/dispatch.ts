@@ -217,7 +217,7 @@ export function dispatch(e: UiEvent): void {
       const text = e.text.trim();
       if (!text) return;
       // When it could not be opened the reason is in the status bar and the field keeps the text.
-      attempt(openInput(text, e.mods, e.id).then((opened) => opened && focusPane("list", e.id)));
+      attempt(openInput(text, e.mods, e.id, "select").then((opened) => opened && focusPane("list", e.id)));
       return;
     }
     case "address.cancel":
@@ -346,9 +346,9 @@ export function dispatch(e: UiEvent): void {
       if (kind === "location") {
         const input = e.text.trim() || "HOME";
         rememberLocation(input);
-        attempt(openExternal(input, e.mods));
+        attempt(openExternal(input, e.mods, "select"));
       } else if (kind === "goLocation") {
-        attempt(openInput(e.text.trim() || "HOME", e.mods, id));
+        attempt(openInput(e.text.trim() || "HOME", e.mods, id, "select"));
       } else if (kind === "newFile") {
         attempt(newItem(id, e.text));
       } else if (kind === "pattern" && id) {
