@@ -36,12 +36,16 @@ function TextDialog({ vm }: { vm: Extract<DialogVM, { kind: "text" }> }) {
   // The text being typed is the dialog's own until it is confirmed.
   const [text, setText] = useState(vm.initial);
   const input = useRef<HTMLInputElement>(null);
+  // Numbers, not the array: the view model is made again when the tabs change, and that must
+  // not undo what is being typed.
+  const [selStart, selEnd] = vm.selection ?? [-1, -1];
   useEffect(() => {
     const el = input.current;
     if (!el) return;
     el.focus();
-    el.setSelectionRange(0, vm.selectLength ?? el.value.length);
-  }, [vm.selectLength]);
+    if (selStart < 0) el.setSelectionRange(0, el.value.length);
+    else el.setSelectionRange(selStart, selEnd);
+  }, [selStart, selEnd]);
 
   const confirm = (value: string, mods: Mods) => dispatch({ type: "dialog.confirm", text: value, mods });
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -84,13 +88,15 @@ function TextDialog({ vm }: { vm: Extract<DialogVM, { kind: "text" }> }) {
   );
 }
 
-function ExplorerDialog({ vm }: { vm: Extract<DialogVM, { kind: "explorer" }> }) {
-  // Which rows are checked is the dialog's own until it is confirmed. All are, at first.
-  const [checked, setChecked] = useState(() => vm.rows.map(() => true));
+function ChecklistDialog({ vm }: { vm: Extract<DialogVM, { kind: "checklist" }> }) {
+  // Which rows are checked is the dialog's own until it is confirmed. All that can be, at first.
+  const [checked, setChecked] = useState(() => vm.rows.map((r) => !r.disabled));
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
-  useEffect(() => boxes.current[0]?.focus(), []);
+  // The first row that can be checked has the focus; with none, OK has it.
+  const first = vm.rows.findIndex((r) => !r.disabled);
+  useEffect(() => boxes.current[first]?.focus(), [first]);
 
-  const confirm = () => dispatch({ type: "dialog.import", chosen: checked.flatMap((c, i) => (c ? [i] : [])) });
+  const confirm = () => dispatch({ type: "dialog.chosen", chosen: checked.flatMap((c, i) => (c ? [i] : [])) });
   const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -103,8 +109,8 @@ function ExplorerDialog({ vm }: { vm: Extract<DialogVM, { kind: "explorer" }> })
     }
   };
   return (
-    // With no folder to choose, OK (which Enter presses) has the focus.
-    <Frame title={vm.title} onOk={confirm} focusOk={vm.rows.length === 0} wide>
+    // With no row to check, OK (which Enter presses) has the focus.
+    <Frame title={vm.title} onOk={confirm} focusOk={first < 0} wide>
       <div className="dlg-label">{vm.label}</div>
       {vm.rows.length > 0 && (
         <ul className="dlg-checklist" onKeyDown={onKeyDown}>
@@ -117,11 +123,12 @@ function ExplorerDialog({ vm }: { vm: Extract<DialogVM, { kind: "explorer" }> })
                   }}
                   type="checkbox"
                   checked={checked[i]}
+                  disabled={r.disabled}
                   onChange={() => setChecked((c) => c.map((v, j) => (j === i ? !v : v)))}
                 />
                 <span className="dlg-check-text">
                   <div>{r.name}</div>
-                  {r.path && <div className="dlg-check-sub">{r.path}</div>}
+                  {r.sub && <div className="dlg-check-sub">{r.sub}</div>}
                 </span>
               </label>
             </li>
@@ -155,7 +162,8 @@ export function Dialogs() {
   const vm = useView(dialogView);
   if (!vm) return null;
   if (vm.kind === "about") return <AboutDialog vm={vm} />;
-  if (vm.kind === "explorer") return <ExplorerDialog vm={vm} />;
+  // `key`: each list starts with its own checks.
+  if (vm.kind === "checklist") return <ChecklistDialog key={vm.title} vm={vm} />;
   // `key`: a dialog opened anew starts from its own initial text.
   return <TextDialog key={vm.title} vm={vm} />;
 }

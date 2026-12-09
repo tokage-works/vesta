@@ -102,12 +102,29 @@ function canonicalKey(key: string): string {
 
 const canonicalMods = (mods: string) => [...new Set(mods.toUpperCase())].sort().join("");
 
-/** Finds the binding for `mods` (any order) and `key` (case-insensitive, arrow names equivalent). */
-export function matchBinding(bindings: KeyBinding[], mods: string, key: string): KeyBinding | undefined {
+/**
+ * Finds the binding for `mods` (any order) and `key` (case-insensitive, arrow names equivalent).
+ * `which`, when given, picks among the bindings of the key.
+ */
+export function matchBinding(
+  bindings: KeyBinding[],
+  mods: string,
+  key: string,
+  which?: (b: KeyBinding) => boolean,
+): KeyBinding | undefined {
   if (!key) return undefined;
   const m = canonicalMods(mods);
   const k = canonicalKey(key);
-  return bindings.find((b) => canonicalMods(b.modifier) === m && canonicalKey(b.key) === k);
+  return bindings.find((b) => canonicalMods(b.modifier) === m && canonicalKey(b.key) === k && (!which || which(b)));
+}
+
+/**
+ * A binding for text fields (Text.Date...): the only kind that acts in one, and the kind that
+ * does not act anywhere else. The same key can so do one thing in a field and another outside.
+ * Spec: docs/spec/commands.md「入力欄」
+ */
+export function isTextBinding(b: KeyBinding): boolean {
+  return !b.item.children?.length && /^\s*Text\./.test(b.item.command ?? "");
 }
 
 /**
@@ -133,11 +150,17 @@ export function blockBrowserShortcuts(e: KeyboardEvent) {
   if (isBrowserShortcut(modifierString(e), keyName(e))) e.preventDefault();
 }
 
-/** The binding a key press triggers: keyboard-folder.xml first when the focus is in a list. */
-export function bindingFor(e: KeyLike & ModLike, folderScope: boolean): KeyBinding | undefined {
+/**
+ * The binding a key press triggers: keyboard-folder.xml first when the focus is in a list.
+ * `inText`: the focus is in a text field, where only text bindings count; elsewhere they do not.
+ */
+export function bindingFor(e: KeyLike & ModLike, folderScope: boolean, inText = false): KeyBinding | undefined {
   const key = keyName(e);
   if (!key) return undefined;
   const mods = modifierString(e);
   const { keyForm, keyFolder } = useConfig.getState();
-  return (folderScope ? matchBinding(keyFolder, mods, key) : undefined) ?? matchBinding(keyForm, mods, key);
+  const which = (b: KeyBinding) => isTextBinding(b) === inText;
+  return (
+    (folderScope ? matchBinding(keyFolder, mods, key, which) : undefined) ?? matchBinding(keyForm, mods, key, which)
+  );
 }

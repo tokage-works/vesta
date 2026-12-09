@@ -1,7 +1,10 @@
 //! Loading of the user-edited `usr/*.xml` files (menus, bars, key bindings).
 //! Spec: docs/spec/config.md. The JSON form mirrors `src/config/types.ts`.
 
+mod additions;
 mod xml;
+
+pub use additions::{AddResult, Addition, Seen, add_chosen, list_additions, mark_seen};
 
 use std::fs;
 use std::io::Write;

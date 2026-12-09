@@ -2,6 +2,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  Addition,
+  AddResult,
   AppInfo,
   ClipFiles,
   DiskFree,
@@ -20,6 +22,9 @@ import type {
 export const backend = {
   /** usr/*.xml as read by the backend; `warnings` names the files that fell back to the built-in ones. */
   uiConfig: () => invoke<UiConfigResponse>("get_ui_config"),
+  /** At `startup`, only the items not offered before (and all count as offered from then on). */
+  defaultAdditions: (startup: boolean) => invoke<Addition[]>("default_additions", { startup }),
+  addDefaultItems: (chosen: string[]) => invoke<AddResult>("add_default_items", { chosen }),
   listFolder: (location: string, showHidden: boolean) => invoke<Listing>("list_folder", { location, showHidden }),
   resolveLocation: (input: string) => invoke<Resolved>("resolve_location", { input }),
   folderAncestors: (location: string) => invoke<FolderInfo[]>("folder_ancestors", { location }),

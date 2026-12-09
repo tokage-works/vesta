@@ -42,7 +42,9 @@ Explorer と違うものを中心に挙げる。キーは `usr\keyboard-*.xml` �
 | Ctrl+H / Ctrl+数字 / Alt+数字 | タブを隠す / その番号のタブを表示・隠す / その番号のタブへ |
 | F7 / F8 | 選択項目を隣のペインへコピー / 移動 |
 | F2（名前の変更中） | 拡張子と名前の部分を交互に選ぶ |
-| Ctrl+N / Ctrl+Shift+N | 名前を入力して新規作成 / 新しいフォルダー |
+| Ctrl+N / Ctrl+Shift+N | ファイル名を入力して空のファイルを作る / フォルダー名を入力して新しいフォルダーを作る（最初に入っている名前は「オプション → 一覧 → 新しいフォルダーの名前」で決められる。`{yyMMdd}_` と書くと `261209_` のように今日の日付が入る） |
+| Ctrl+;（入力欄で） | 今日の日付を入れる。続けて押すと `261209` → `20261209` → `2026.12` → `2026-12-09` と書き方が替わる（並びは config.json の `DateFormats`） |
+| Alt+↑ / Alt+↓（入力欄で） | Ctrl+; で入れた日付を 1 日後 / 1 日前へ（月だけの書き方なら 1 か月） |
 | Ctrl+F | パターン（`*.txt` など）で選択 |
 | Ctrl+E | コマンドプロンプト、メモ帳のメニュー |
 
@@ -51,6 +53,7 @@ Explorer と違うものを中心に挙げる。キーは `usr\keyboard-*.xml` �
 設定ファイルは `%APPDATA%\io.github.khlizard.vesta\` にある。
 
 - `usr\`：メニュー、ツールバー、ステータスバー、リンクバー、キー割り当て（`menu.xml`、`tool.xml`、`status.xml`、`link.xml`、`keyboard-form.xml`、`keyboard-folder.xml`）。初回の起動時に既定のものが作られる。書き換えたら「ツール → 設定ファイルを読み直す」で反映する
+- アップデートで既定のファイルにキーやメニューの項目が増えると、次の起動時に手元のファイルへ足すかを尋ねる（一度尋ねた項目は、次からは尋ねない）。「ツール → 既定の設定と比べる」で、手元に無い既定の項目をいつでも確かめて足せる。足す前のファイルは `usr\*.xml.bak` に残る
 - `var\`：タブとウィンドウの位置（`session.json`）、オプション（`config.json`）、フォルダごとの表示（`folders.json`）、問題の記録（`crash.log`、`vesta.log`）
 - 書式は [docs/spec/config.md](docs/spec/config.md)、使えるコマンドは [docs/spec/commands.md](docs/spec/commands.md)
 - 書式は Avesta の `usr\` と同じなので、Avesta の同じ名前のファイルで置き換えても使える（Shift_JIS と UTF-8 のどちらも読める。Vesta にないコマンドの項目は出ない）。場所を書くとき、`VESTA`（と `AVESTA`）はこの設定フォルダを指す

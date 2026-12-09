@@ -196,6 +196,34 @@ async fn log_line(text: String) -> Result<(), String> {
     com::blocking(move || logfile::line(&text)).await
 }
 
+/// Default items the user's usr/*.xml lack. At `startup`, only those not offered before, and
+/// all of them count as offered from then on. Spec: docs/spec/config.md「既定の設定に増えた項目」
+#[tauri::command]
+async fn default_additions(app: tauri::AppHandle, startup: bool) -> Result<Vec<config::Addition>, String> {
+    com::blocking(move || {
+        let usr = store::usr_dir(&app)?;
+        if !startup {
+            return Ok(config::list_additions(&usr, None));
+        }
+        // A record that cannot be read now is left alone, and nothing is asked this time.
+        let seen: Option<config::Seen> = match store::read_state(&app, "defaults-seen")? {
+            Some(json) => serde_json::from_str(&json).ok(),
+            None => None,
+        };
+        let list = config::list_additions(&usr, Some(&seen.clone().unwrap_or_default()));
+        let marked = serde_json::to_string(&config::mark_seen(seen)).map_err(|e| e.to_string())?;
+        store::write_state(&app, "defaults-seen", &marked)?;
+        Ok(list)
+    })
+    .await?
+}
+
+/// Puts the chosen default items (`Addition::id`) into the user's usr/*.xml.
+#[tauri::command]
+async fn add_default_items(app: tauri::AppHandle, chosen: Vec<String>) -> Result<config::AddResult, String> {
+    com::blocking(move || Ok(config::add_chosen(&store::usr_dir(&app)?, &chosen))).await?
+}
+
 #[tauri::command]
 async fn get_ui_config(app: tauri::AppHandle) -> Result<config::UiConfigResponse, String> {
     config::ui_config(app).await
@@ -305,6 +333,8 @@ pub fn run() {
             keep_bad_state,
             log_line,
             get_ui_config,
+            default_additions,
+            add_default_items,
             app_info,
             update_check,
             update_restart,

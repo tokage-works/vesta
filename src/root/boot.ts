@@ -8,6 +8,7 @@ import { useConfig } from "../config/store";
 import { windowTitle } from "../model/labels";
 import { currentTab } from "../model/tabs";
 import { resolveLinks } from "../state/links";
+import { checkDefaults } from "../state/defaults";
 import { loadUiConfig } from "../state/uiConfig";
 import { startupStep } from "../state/log";
 import { loadOptions } from "../state/options";
@@ -55,6 +56,7 @@ export function boot(): () => void {
   void step("options", loadOptions)()
     .then(step("settings", () => loadUiConfig(isKnownCommand)))
     .then(step("session", startApp))
+    .then(step("default items", () => checkDefaults(true)))
     .then(step("updates", startUpdateChecks));
   return stopInput;
 }

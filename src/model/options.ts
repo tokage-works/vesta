@@ -4,6 +4,7 @@
 // the default's type; anything else falls back to the default instead of reaching the app.
 
 import { normalizeColumns } from "./columns";
+import { normalizeDateFormats } from "./dateText";
 import { normalizeFontSize } from "./fontSize";
 
 const INSERT = ["head", "tail", "prev", "next"];
@@ -24,6 +25,7 @@ export function normalizeOptions<T extends object>(raw: unknown, defaults: T): T
     const d = base[key];
     if (key === "Columns") out[key] = normalizeColumns(v);
     else if (key === "FontSize") out[key] = normalizeFontSize(v);
+    else if (key === "DateFormats") out[key] = normalizeDateFormats(v);
     else if (key === "ColumnWidths") out[key] = widths(v, d as Record<string, number>);
     else if (key === "Insert") {
       // Avesta writes these capitalised ("Tail").

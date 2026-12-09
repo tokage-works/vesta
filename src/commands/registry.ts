@@ -1,6 +1,7 @@
 // Command registry. Command names follow Avesta (docs/spec/config.md, docs/spec/tabs.md).
 // Menus, toolbars, the status bar and key bindings all go through `runCommand`.
 
+import type { DateAction, TextField } from "../model/dateText";
 import { NO_MODS, type Mods } from "../model/navigation";
 import * as T from "../model/tabs";
 import { refreshPane } from "../state/loading";
@@ -14,15 +15,19 @@ import { focusPane } from "../state/focus";
 import { currentPane, currentPaneId, getState, type Options } from "../state/store";
 import { adjustColumns } from "../state/columns";
 import { setFontSize, setOption } from "../state/options";
+import { checkDefaults } from "../state/defaults";
 import { reloadUiConfig } from "../state/uiConfig";
 import { closeWindow } from "../state/startup";
 import { restartForUpdate } from "../state/update";
 import { startExplorerImport } from "../state/explorer";
+import { canEditDate, editDate } from "../state/textDate";
 
 export interface CommandContext {
   mods: Mods;
   /** The command comes from a key that is being held down. */
   repeat?: boolean;
+  /** The text field with the focus, when the command comes from a key pressed in one. */
+  field?: TextField;
 }
 
 interface Parsed {
@@ -48,7 +53,8 @@ interface CommandDef {
    */
   exclusive?: boolean;
   checked?: (p: Parsed) => boolean;
-  enabled?: (p: Parsed) => boolean;
+  /** `ctx` is there when the command is about to run from a key (not when a menu is drawn). */
+  enabled?: (p: Parsed, ctx?: CommandContext) => boolean;
 }
 
 const cur = currentPaneId;
@@ -129,6 +135,12 @@ const withSelection = (f: (id: string, ctx: CommandContext) => unknown): Command
   enabled: hasSelection,
 });
 
+/** A date command of text fields: does nothing (and so lets the key through) when it has nothing to change. */
+const textDate = (action: DateAction): CommandDef => ({
+  run: (_p, ctx) => ctx.field && editDate(ctx.field, action),
+  enabled: (_p, ctx) => !!ctx?.field && canEditDate(ctx.field, action),
+});
+
 /** Marks a command as one that changes files. */
 const fileOp = (def: CommandDef): CommandDef => ({ ...def, exclusive: true });
 
@@ -136,7 +148,7 @@ const COMMANDS: Record<string, CommandDef> = {
   // ファイル
   "File.Open": { run: () => openDialog("location") },
   "File.MRU": { run: (_p, ctx) => A.reopenClosed(ctx.mods), enabled: () => getState().mru.length > 0 },
-  "Current.NewFolder": fileOp(withPane((id) => F.newFolder(id))),
+  "Current.NewFolder": withPane(() => openDialog("newFolder", F.newFolderInitial())),
   "Current.New": withPane(() => openDialog("newFile", "新しいテキスト ドキュメント.txt")),
   "Current.Close": closeCmd("current"),
   "All.Close": closeCmd("all"),
@@ -298,7 +310,15 @@ const COMMANDS: Record<string, CommandDef> = {
   "Option.FontSize.14": fontSizeCmd(14),
   "Option.FontSize.16": fontSizeCmd(16),
   "Option.TwoRows": toggleOption("TwoRows"),
+  // Vesta only (docs/spec/fileops.md): the name of a new folder.
+  "Option.NewFolderName": { run: () => openDialog("newFolderName", getState().options.NewFolderName) },
   "Option.Reload": { run: () => reloadUiConfig(isKnownCommand) },
+  "Option.CheckDefaults": { run: () => checkDefaults(false) },
+
+  // 入力欄 (Vesta only; docs/spec/commands.md「入力欄」): nothing without a text field.
+  "Text.Date": textDate("insert"),
+  "Text.Date.Next": textDate("next"),
+  "Text.Date.Prev": textDate("prev"),
 
   // ツール
   "Explorer.Import": { run: () => startExplorerImport(), exclusive: true },
@@ -326,7 +346,7 @@ export async function runCommand(text: string, ctx: CommandContext = { mods: NO_
       logLine(`unknown command: ${part}`);
       continue;
     }
-    if (def.enabled && !def.enabled(p)) continue;
+    if (def.enabled && !def.enabled(p, ctx)) continue;
     // One press, one file operation: holding the key down does not repeat it.
     if (def.exclusive && ctx.repeat) continue;
     await def.run(p, ctx);
@@ -338,8 +358,9 @@ export function commandChecked(text: string): boolean {
   return COMMANDS[p.name]?.checked?.(p) ?? false;
 }
 
-export function commandEnabled(text: string): boolean {
+/** Whether `text` can run now. `ctx`: it would run from a key, with these modifiers and this field. */
+export function commandEnabled(text: string, ctx?: CommandContext): boolean {
   const p = parseCommand(text.split(";")[0]);
   const def = COMMANDS[p.name];
-  return !!def && (def.enabled?.(p) ?? true);
+  return !!def && (def.enabled?.(p, ctx) ?? true);
 }

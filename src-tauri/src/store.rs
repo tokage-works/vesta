@@ -66,7 +66,7 @@ fn is_transient(e: &std::io::Error) -> bool {
 
 /// Writes `bytes` to `path` through a temporary file in the same folder, so a stop half-way
 /// leaves the old file whole. Spec: docs/spec/config.md「置き場所」
-fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);

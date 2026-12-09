@@ -7,8 +7,8 @@
 -->
 <menu>
   <menu text="ファイル(_F)">
-    <menu text="新しいフォルダー(_N)"       command="Current.NewFolder" image="27"/>
-    <menu text="新規作成(_W)..."            command="Current.New"       image="15"/>
+    <menu text="新しいフォルダー(_N)..."    command="Current.NewFolder" image="27"/>
+    <menu text="ファイルの新規作成(_W)..."  command="Current.New"       image="15"/>
     <menu/>
     <menu text="場所を開く(_O)..."          command="File.Open"         image="13"/>
     <menu text="閉じたフォルダを開く(_R)"   command="File.MRU"          image="2"/>
@@ -130,6 +130,7 @@
   <menu text="ツール(_O)">
     <menu text="設定ファイルのフォルダ(_S)" navigate="VESTA\usr"/>
     <menu text="設定ファイルを読み直す(_R)" command="Option.Reload"/>
+    <menu text="既定の設定と比べる(_D)..."  command="Option.CheckDefaults"/>
     <menu/>
     <menu text="Explorer の取り込み(_I)"    command="Explorer.Import"/>
   </menu>
@@ -143,6 +144,8 @@
       <menu text="名前の変更で拡張子を除いて選ぶ(_X)" command="Option.RenameExtension"/>
       <menu text="選んだフォルダの中へ貼り付ける(_P)" command="Option.PasteInFolder"/>
       <menu text="別ドライブへのドラッグはコピー(_D)" command="Option.DnDCopyInterDrive"/>
+      <menu/>
+      <menu text="新しいフォルダーの名前(_F)..." command="Option.NewFolderName"/>
     </menu>
     <menu text="タブ(_B)">
       <menu text="同じ名前のタブを区別する(_D)" command="Option.DistinguishTab"/>

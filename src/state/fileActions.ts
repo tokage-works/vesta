@@ -4,10 +4,11 @@ import { backend } from "../api/backend";
 import type { FileOp } from "../api/types";
 import { errorText } from "../model/input";
 import type { Mods } from "../model/navigation";
-import { newItemKind } from "../model/newItem";
+import { expandDateTemplate } from "../model/dateText";
 import {
   copiedMessage,
   copyLines,
+  DEFAULT_FOLDER_NAME,
   dropKind,
   nextRenamePart,
   nextShown,
@@ -47,10 +48,9 @@ async function reloadShown(select?: { paneId: string; location: string }) {
   );
 }
 
-/** An item to select in a pane after an operation (the first created item), optionally renaming it. */
+/** An item to select in a pane after an operation (the first created item). */
 interface SelectAfter {
   paneId: string;
-  rename?: boolean;
 }
 
 /**
@@ -83,11 +83,7 @@ async function runNow(ops: FileOp | FileOp[], after?: SelectAfter): Promise<bool
     setMessage(errorText(e));
   }
   // Watchers reload changed folders; reload shown panes too in case the folder is not watchable.
-  const select = after && created;
   await reloadShown(after && created ? { paneId: after.paneId, location: created } : undefined);
-  if (after?.rename && select && getState().panes[after.paneId]?.selected.has(select)) {
-    startRename(after.paneId, select);
-  }
   return complete;
 }
 
@@ -158,19 +154,26 @@ export async function toOther(id: string | null, kind: "copy" | "move") {
   if (ops.length) await run(ops);
 }
 
-export async function newFolder(id: string | null) {
-  const parent = folderPath(id);
-  if (!parent || !id) return;
-  await run({ kind: "newFolder", parent, name: "新しいフォルダー" }, { paneId: id, rename: true });
+/**
+ * The name the Current.NewFolder dialog starts with: the NewFolderName option ({fmt} is today's
+ * date), or DEFAULT_FOLDER_NAME when it is empty.
+ */
+export function newFolderInitial(): string {
+  return expandDateTemplate(getState().options.NewFolderName, new Date()).trim() || DEFAULT_FOLDER_NAME;
 }
 
-/** Current.New: a file when `name` has an extension, else a folder. */
+/** Current.NewFolder, once its name is given: a folder named `name`. */
+export async function newFolder(id: string | null, name: string) {
+  const parent = folderPath(id);
+  if (!parent || !id || !name.trim()) return;
+  await run({ kind: "newFolder", parent, name: name.trim() }, { paneId: id });
+}
+
+/** Current.New: an empty file named `name`, extension or not. */
 export async function newItem(id: string | null, name: string) {
   const parent = folderPath(id);
-  const kind = newItemKind(name);
-  if (!parent || !id || !kind) return;
-  const op: FileOp = { kind: kind === "file" ? "newFile" : "newFolder", parent, name: name.trim() };
-  await run(op, { paneId: id });
+  if (!parent || !id || !name.trim()) return;
+  await run({ kind: "newFile", parent, name: name.trim() }, { paneId: id });
 }
 
 /** Renames `location`; the renamed item stays selected in pane `id`. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeyBinding } from "../config/types";
-import { isBrowserShortcut, keyName, matchBinding, modifierString } from "./keys";
+import { isBrowserShortcut, isTextBinding, keyName, matchBinding, modifierString } from "./keys";
 
 const ev = (code: string, key = "") => ({ code, key });
 const mods = (s: string) => ({
@@ -119,5 +119,24 @@ describe("isBrowserShortcut", () => {
     for (const k of ["A", "C", "V", "X", "Z", "Y"]) expect(isBrowserShortcut("C", k)).toBe(false);
     expect(isBrowserShortcut("", "delete")).toBe(false);
     expect(isBrowserShortcut("", "F2")).toBe(false);
+  });
+});
+
+describe("text bindings", () => {
+  const goUp: KeyBinding = { modifier: "A", key: "↑", item: { command: "Current.Go.Up" } };
+  const later: KeyBinding = { modifier: "A", key: "up", item: { command: "Text.Date.Next" } };
+
+  it("tells the commands made for text fields", () => {
+    expect(isTextBinding(later)).toBe(true);
+    expect(isTextBinding(goUp)).toBe(false);
+    expect(isTextBinding({ modifier: "C", key: "E", item: { text: "m", children: [{ command: "Text.Date" }] } })).toBe(
+      false,
+    );
+  });
+
+  it("lets one key do one thing in a text field and another elsewhere", () => {
+    const list = [goUp, later];
+    expect(matchBinding(list, "A", "↑", (b) => isTextBinding(b))?.item.command).toBe("Text.Date.Next");
+    expect(matchBinding(list, "A", "↑", (b) => !isTextBinding(b))?.item.command).toBe("Current.Go.Up");
   });
 });

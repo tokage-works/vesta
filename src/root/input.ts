@@ -2,6 +2,7 @@
 // plain values and hand them to the root (dispatch.ts), which decides.
 
 import { blockBrowserShortcuts } from "../commands/keys";
+import type { TextField } from "../model/dateText";
 import { dispatch } from "./dispatch";
 import { keyDown, keyUp, pointerDown, windowBlur, type KeyInput } from "./keys";
 
@@ -14,6 +15,32 @@ export const POPUP_ANCHOR_ATTR = "data-popup-anchor";
 export const LIST_ATTR = "data-pane-list";
 
 const isText = (el: Element | null) => el instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+
+const fieldIds = new WeakMap<HTMLInputElement, number>();
+let nextFieldId = 1;
+
+/** The <input> with the focus as the text commands (Text.Date...) see and change it. */
+function textField(el: HTMLInputElement): TextField {
+  let id = fieldIds.get(el);
+  if (id === undefined) {
+    id = nextFieldId++;
+    fieldIds.set(el, id);
+  }
+  return {
+    id,
+    value: el.value,
+    selStart: el.selectionStart ?? el.value.length,
+    selEnd: el.selectionEnd ?? el.value.length,
+    replace(start, end, text) {
+      el.setSelectionRange(start, end);
+      // As if typed: the field's own undo (Ctrl+Z) takes it back, and React hears of the change.
+      if (!document.execCommand("insertText", false, text)) {
+        el.setRangeText(text, start, end, "end");
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    },
+  };
+}
 
 function keyInput(e: KeyboardEvent): KeyInput {
   const target = e.target instanceof Element ? e.target : null;
@@ -28,6 +55,8 @@ function keyInput(e: KeyboardEvent): KeyInput {
     metaKey: e.metaKey,
     repeat: e.repeat,
     inText: isText(target),
+    field: target instanceof HTMLInputElement && /^(text|search|url)$/.test(target.type) ? textField(target) : null,
+    composing: e.isComposing || e.keyCode === 229,
     inList: list !== null,
     at: r
       ? { x: r.left + r.width / 2, y: r.top + r.height / 2 }

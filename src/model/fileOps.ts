@@ -94,6 +94,9 @@ export function copiedMessage(lines: string[]): string {
 /** The part of a name selected in the rename box: all of it, without the extension, or the extension. */
 export type RenamePart = "all" | "base" | "ext";
 
+/** Name of a new folder when the NewFolderName option is empty. */
+export const DEFAULT_FOLDER_NAME = "新しいフォルダー";
+
 /**
  * The range of `name` to select for `part`, as [start, end). The extension is what follows the
  * last dot (not the dot itself). A folder, a name without a dot and a name that only starts

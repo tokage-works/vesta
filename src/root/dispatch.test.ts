@@ -39,6 +39,8 @@ vi.mock("../api/backend", () => ({
     showContextMenu: vi.fn(async () => null),
     keyState: vi.fn(async () => ({ ctrl: false, shift: false, alt: false })),
     closeExplorerTabs: vi.fn(async () => 0),
+    addDefaultItems: vi.fn(async () => ({ added: 0, failed: [] })),
+    fileOp: vi.fn(async () => ({ created: [], undoable: true, aborted: false, done: true, replaced: false })),
   },
 }));
 
@@ -96,6 +98,8 @@ function key(k: string, more: Partial<KeyInput> = {}): KeyInput {
     metaKey: false,
     repeat: false,
     inText: false,
+    field: null,
+    composing: false,
     inList: true,
     at: { x: 100, y: 100 },
     ...more,
@@ -220,6 +224,54 @@ describe("dialog", () => {
   });
 });
 
+describe("Current.NewFolder", () => {
+  const run = () => dispatch({ type: "item", item: { command: "Current.NewFolder" }, mods: none });
+
+  it("asks for the name, starting with 新しいフォルダー", () => {
+    run();
+    expect(getState().dialog).toMatchObject({ kind: "newFolder", initial: "新しいフォルダー" });
+  });
+
+  it("starts with the NewFolderName option, today's date put in", () => {
+    setState({ options: { ...DEFAULT_OPTIONS, NewFolderName: "{yyMMdd}_" } });
+    run();
+    expect(getState().dialog?.initial).toMatch(/^\d{6}_$/);
+  });
+
+  it("makes the folder once the name is confirmed, and nothing for an empty name", async () => {
+    run();
+    dispatch({ type: "dialog.confirm", text: "", mods: none });
+    run();
+    dispatch({ type: "dialog.confirm", text: " 2026.12 ", mods: none });
+    expect(getState().dialog).toBeNull();
+    await vi.waitFor(() =>
+      expect(backend.fileOp).toHaveBeenCalledWith({ kind: "newFolder", parent: "C:\\a", name: "2026.12" }),
+    );
+    expect(backend.fileOp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("default items dialog", () => {
+  const additions = [
+    { id: "menu.xml|command:A", file: "menu.xml", label: "A", placeable: true },
+    { id: "menu.xml|command:B", file: "menu.xml", label: "B", placeable: false },
+    { id: "keyboard-form.xml|bind:C+;:command:Text.Date", file: "keyboard-form.xml", label: "C", placeable: true },
+  ];
+  beforeEach(() => setState({ dialog: { kind: "defaults", additions } }));
+
+  it("adds the checked items", async () => {
+    dispatch({ type: "dialog.chosen", chosen: [0, 2] });
+    expect(getState().dialog).toBeNull();
+    await vi.waitFor(() => expect(backend.addDefaultItems).toHaveBeenCalledWith([additions[0].id, additions[2].id]));
+  });
+
+  it("adds nothing when none is checked", async () => {
+    dispatch({ type: "dialog.chosen", chosen: [] });
+    await Promise.resolve();
+    expect(backend.addDefaultItems).not.toHaveBeenCalled();
+  });
+});
+
 describe("a file given as a location", () => {
   const paneOf = (location: string) => {
     const s = getState();
@@ -289,7 +341,7 @@ describe("Explorer.Import dialog", () => {
   beforeEach(() => setState({ dialog: { kind: "explorer", explorer: tabs } }));
 
   it("adds the chosen folders beside what is shown, and closes their Explorer tabs and the duplicates", async () => {
-    dispatch({ type: "dialog.import", chosen: [0] });
+    dispatch({ type: "dialog.chosen", chosen: [0] });
     expect(getState().dialog).toBeNull();
     await vi.waitFor(() => expect(backend.closeExplorerTabs).toHaveBeenCalledTimes(1));
     expect(backend.closeExplorerTabs).toHaveBeenCalledWith([
@@ -303,7 +355,7 @@ describe("Explorer.Import dialog", () => {
   });
 
   it("with no row chosen, closes only the Explorer tabs open in Vesta", async () => {
-    dispatch({ type: "dialog.import", chosen: [] });
+    dispatch({ type: "dialog.chosen", chosen: [] });
     await vi.waitFor(() => expect(backend.closeExplorerTabs).toHaveBeenCalledTimes(1));
     expect(backend.closeExplorerTabs).toHaveBeenCalledWith([{ hwnd: 1, location: "C:\\a" }]);
     expect(tabIds()).toEqual(["a", "b"]);
@@ -505,6 +557,74 @@ describe("list", () => {
     expect(getState().panes.a.renamePart).toBe("all");
     keyDown(key("F2", { code: "F2", inText: true }));
     expect(getState().panes.a.renamePart).toBe("ext");
+  });
+
+  describe("in a text field", () => {
+    /** A field as the root sees it, keeping what the commands write into it. */
+    function field(value = "") {
+      const f = {
+        id: 1,
+        value,
+        selStart: value.length,
+        selEnd: value.length,
+        replace(start: number, end: number, text: string) {
+          f.value = f.value.slice(0, start) + text + f.value.slice(end);
+          f.selStart = f.selEnd = start + text.length;
+        },
+      };
+      return f;
+    }
+    const semicolon = (f: ReturnType<typeof field>, more: Partial<KeyInput> = {}) =>
+      keyDown(key(";", { code: "Semicolon", ctrlKey: true, inText: true, inList: false, field: f, ...more }));
+    const altUp = (more: Partial<KeyInput> = {}) => keyDown(key("ArrowUp", { code: "ArrowUp", altKey: true, ...more }));
+
+    beforeEach(() => {
+      useConfig.setState({
+        keyForm: [
+          { modifier: "C", key: "W", item: { command: "Current.Close" } },
+          { modifier: "A", key: "↑", item: { command: "Current.Close" } },
+          { modifier: "A", key: "↑", item: { command: "Text.Date.Next" } },
+          { modifier: "C", key: ";", item: { command: "Text.Date" } },
+        ],
+      });
+    });
+
+    it("runs the text bindings, and only those", async () => {
+      const f = field("x_");
+      expect(semicolon(f)).toBe(true);
+      await vi.waitFor(() => expect(f.value).toMatch(/^x_\d{6}$/));
+      // Right after the date, Alt+↑ moves it; once something is typed, the key is the field's.
+      const before = f.value;
+      expect(altUp({ inText: true, inList: false, field: f })).toBe(true);
+      await vi.waitFor(() => expect(f.value).not.toBe(before));
+      f.replace(f.value.length, f.value.length, "a");
+      expect(altUp({ inText: true, inList: false, field: f })).toBe(false);
+      expect(tabIds()).toEqual(["a", "b"]);
+      // The same key does something else outside the field.
+      expect(altUp()).toBe(true);
+      expect(tabIds()).toEqual(["b"]);
+    });
+
+    it("runs them while a name is edited and in a dialog", async () => {
+      setState({ panes: { ...getState().panes, a: { ...getState().panes.a, renaming: loc("x.txt") } } });
+      const f = field();
+      expect(semicolon(f, { inList: true })).toBe(true);
+      await vi.waitFor(() => expect(f.value).toMatch(/^\d{6}$/));
+      setState({ dialog: { kind: "newFile" } });
+      const g = field();
+      expect(semicolon(g)).toBe(true);
+      await vi.waitFor(() => expect(g.value).toMatch(/^\d{6}$/));
+    });
+
+    it("leaves the key to a Japanese conversion", () => {
+      const f = field();
+      expect(semicolon(f, { composing: true })).toBe(false);
+      expect(f.value).toBe("");
+    });
+
+    it("does nothing in a list", () => {
+      expect(keyDown(key(";", { code: "Semicolon", ctrlKey: true }))).toBe(false);
+    });
   });
 
   it("ends a rename once, and gives the focus back to the list", () => {

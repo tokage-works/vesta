@@ -3,6 +3,7 @@
 import { backend } from "../api/backend";
 import type { MenuItem } from "../config/types";
 import { expandArgs, isUrl, normalizeExecute } from "../model/execute";
+import type { TextField } from "../model/dateText";
 import { errorText } from "../model/input";
 import { NO_MODS, type Mods } from "../model/navigation";
 import { setMessage } from "../state/message";
@@ -19,10 +20,13 @@ function currentContext() {
   };
 }
 
-/** Runs a configured item. `repeat`: it comes from a key that is being held down. */
-export async function runItem(item: MenuItem, mods: Mods = NO_MODS, repeat = false) {
+/**
+ * Runs a configured item. `repeat`: it comes from a key that is being held down. `field`: the
+ * text field with the focus, for the commands that act on one (Text.Date...).
+ */
+export async function runItem(item: MenuItem, mods: Mods = NO_MODS, repeat = false, field?: TextField) {
   if (item.command) {
-    await runCommand(item.command, { mods, repeat });
+    await runCommand(item.command, { mods, repeat, field });
   } else if (item.navigate) {
     await openExternal(item.navigate, mods);
   } else if (item.path) {

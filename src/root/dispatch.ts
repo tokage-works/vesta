@@ -10,6 +10,7 @@
 
 import { backend } from "../api/backend";
 import { runItem } from "../commands/items";
+import { isKnownCommand } from "../commands/registry";
 import { useConfig } from "../config/store";
 import { moveShownColumn, visibleColumns } from "../model/columns";
 import { commandsAllowed } from "../model/mode";
@@ -20,8 +21,9 @@ import { stepThumbnailSize } from "../model/thumbSize";
 import { createSuggester } from "../state/address";
 import { fitWidth } from "../state/columns";
 import { closeDialog, rememberLocation } from "../state/dialogs";
+import { addDefaults } from "../state/defaults";
 import { importExplorer } from "../state/explorer";
-import { newItem, rename, selectedLocations } from "../state/fileActions";
+import { newFolder, newItem, rename, selectedLocations } from "../state/fileActions";
 import { focusPane } from "../state/focus";
 import { clickLink, contextLink, hoverLink } from "../commands/links";
 import { goHistory, goUp, openEntries, openExternal, openInput } from "../state/navigation";
@@ -351,15 +353,28 @@ export function dispatch(e: UiEvent): void {
         attempt(openInput(e.text.trim() || "HOME", e.mods, id, "select"));
       } else if (kind === "newFile") {
         attempt(newItem(id, e.text));
+      } else if (kind === "newFolder") {
+        attempt(newFolder(id, e.text));
+      } else if (kind === "newFolderName") {
+        attempt(setOption("NewFolderName", e.text.trim()));
       } else if (kind === "pattern" && id) {
         selectPattern(id, e.text);
       }
       return;
     }
-    case "dialog.import": {
-      const tabs = s.dialog?.kind === "explorer" ? s.dialog.explorer : undefined;
+    case "dialog.chosen": {
+      const dialog = s.dialog;
       closeDialog();
-      if (tabs) attempt(importExplorer(tabs, e.chosen));
+      if (dialog?.kind === "explorer" && dialog.explorer) attempt(importExplorer(dialog.explorer, e.chosen));
+      if (dialog?.kind === "defaults" && dialog.additions) {
+        const all = dialog.additions;
+        attempt(
+          addDefaults(
+            e.chosen.flatMap((i) => (all[i] ? [all[i].id] : [])),
+            isKnownCommand,
+          ),
+        );
+      }
       return;
     }
     case "dialog.close":

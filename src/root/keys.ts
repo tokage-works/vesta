@@ -3,7 +3,8 @@
 
 import { runItem } from "../commands/items";
 import { bindingFor } from "../commands/keys";
-import { parseCommand } from "../commands/registry";
+import { commandEnabled, parseCommand } from "../commands/registry";
+import type { TextField } from "../model/dateText";
 import { modsOf } from "../model/input";
 import { barItemFor, menuBarKey } from "../model/menu";
 import { altAloneAllowed, NO_ALT, routeKey, trackAlt, type AltPress } from "../model/mode";
@@ -28,6 +29,10 @@ export interface KeyInput {
   repeat: boolean;
   /** The focus is in a text field. */
   inText: boolean;
+  /** That text field, when it is one the text commands can edit (an <input>). */
+  field: TextField | null;
+  /** The key belongs to a Japanese conversion in progress. */
+  composing: boolean;
   /** The focus is in a pane's list (keyboard-folder.xml applies). */
   inList: boolean;
   /** Where a menu bound to the key opens: the middle of the list with the focus, or of the window. */
@@ -52,6 +57,7 @@ export function keyDown(k: KeyInput): boolean {
 
   switch (routeKey(m, k.inText)) {
     case "dialog":
+      if (textBinding(k)) return true;
       // The only dialog without an OK button is closed by Enter as well.
       if (k.key === "Escape" || (k.key === "Enter" && getState().dialog?.kind === "about")) {
         closeDialog();
@@ -76,8 +82,10 @@ export function keyDown(k: KeyInput): boolean {
       return true;
     }
     case "text": {
-      // The field has the keys. One binding still runs while a name is being edited: the rename
-      // command itself, which then changes the part of the name that is selected.
+      // The field has the keys, but for the bindings made for text fields (Text.Date...).
+      if (textBinding(k)) return true;
+      // One more binding runs while a name is being edited: the rename command itself, which
+      // then changes the part of the name that is selected.
       if (m.kind !== "edit" || m.field !== "rename") return false;
       const item = bindingFor(k, true)?.item;
       if (!item?.command || parseCommand(item.command).name !== "Current.Rename") return false;
@@ -88,6 +96,20 @@ export function keyDown(k: KeyInput): boolean {
       // "popup": the menu with the focus handles its keys. "none": Windows does.
       return false;
   }
+}
+
+/**
+ * Runs the binding for text fields (Text.Date...) of a key pressed in one. True when it ran.
+ * When the command has nothing to do (Alt+↓ with no date put in just before), the key stays the
+ * field's (Alt+↓ opens the list of the address bar).
+ */
+function textBinding(k: KeyInput): boolean {
+  if (!k.field || k.composing) return false;
+  const item = bindingFor(k, false, true)?.item;
+  const mods = modsOf(k);
+  if (!item?.command || !commandEnabled(item.command, { mods, field: k.field })) return false;
+  attempt(runItem(item, mods, k.repeat, k.field));
+  return true;
 }
 
 /** A key came up. True when it was Alt pressed alone and the root acted on it. */

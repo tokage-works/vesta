@@ -111,6 +111,22 @@ export interface WindowPlacement {
   maximized: boolean;
 }
 
+/** A default item the user's usr/*.xml lack (`config::Addition`, src-tauri/src/config/additions.rs). */
+export interface Addition {
+  /** `<file>|<item>`, to choose it with. */
+  id: string;
+  file: string;
+  label: string;
+  /** False when there is no place to put it: it can only be added by hand. */
+  placeable: boolean;
+}
+
+export interface AddResult {
+  added: number;
+  /** Files that could not be written, with why. */
+  failed: string[];
+}
+
 /** Mirror of `config::UiConfigResponse` (src-tauri/src/config/mod.rs). */
 export interface UiConfigResponse {
   config: UiConfig;

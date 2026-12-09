@@ -24,8 +24,8 @@ menu.xml、tool.xml、status.xml、keyboard-form.xml、keyboard-folder.xml の `
 |---|---|
 | `File.Open` | 場所を入力して開く。ファイルなら、そのフォルダを開いてファイルを選択する（実行しない） |
 | `File.MRU` | 最後に閉じたフォルダを開き直す。ツールバーに置くと、閉じたフォルダの一覧を出すドロップダウンが付く |
-| `Current.NewFolder` | 新しいフォルダーを作り、名前の変更に入る |
-| `Current.New` | 名前を入力して作る。拡張子があればファイル、なければフォルダ |
+| `Current.NewFolder` | フォルダー名を入力して、新しいフォルダーを作る。最初に入っている名前はオプションの `NewFolderName`（fileops.md） |
+| `Current.New` | ファイル名を入力して、空のファイルを作る |
 | `Current.Property` | プロパティ（選択が無ければ、フォルダ自身） |
 | `RecycleBin.Empty` | ごみ箱を空にする |
 | `System.Exit` | 終了する |
@@ -141,7 +141,26 @@ X は、対象のタブの組。`Current`（current）、`All`（すべて）、
 | `Option.FontSize.14` | 文字の大きさ 大（Vesta だけ） | FontSize |
 | `Option.FontSize.16` | 文字の大きさ 特大（Vesta だけ） | FontSize |
 | `Option.TwoRows` | ペインが多いときに2段に並べる（実験的な機能、Vesta だけ） | TwoRows |
+| `Option.NewFolderName` | 新しいフォルダーの名前を入力して変える。空にすると「新しいフォルダー」に戻る（Vesta だけ） | NewFolderName |
 | `Option.Reload` | 設定ファイル（usr/*.xml）を読み直す | |
+| `Option.CheckDefaults` | 既定の設定ファイルにあって手元に無い項目を出し、選んだものを足す（config.md「既定の設定に増えた項目」。Vesta だけ） | |
+
+## 入力欄
+
+入力欄（名前の変更、アドレスバー、ダイアログの入力欄）にフォーカスがあるときだけ効く。ほかの場所では何もしない。すべて Vesta だけのコマンド。
+
+| コマンド | 動作 |
+|---|---|
+| `Text.Date` | 選んでいる文字を、今日の日付に置き換える（選択が無ければカーソルの位置に入れる）。直前に入れた日付のすぐ後ろにカーソルがあれば、同じ日付を次の書き方に置き換える（最後の次は最初へ戻る） |
+| `Text.Date.Next` | 直前に入れた日付を 1 つ後へずらす。書き方に日（`d`）があれば 1 日、無くて月（`M`）があれば 1 か月、どちらも無ければ 1 年 |
+| `Text.Date.Prev` | 直前に入れた日付を 1 つ前へずらす |
+
+- 「直前に入れた日付」は、同じ入力欄で、入れた文字がカーソルのすぐ前にそのまま残っている間だけ使う。続けて何か打つと、次の `Text.Date` は新しく入れる。直前に入れた日付が無いときの `Text.Date.Next` / `Prev` は何もせず、キーは入力欄へ渡す（アドレスバーの Alt+↓ で候補を開けるように）
+- 入れた日付は、入力欄の元に戻す（Ctrl+Z）で戻せる
+- 日本語の変換中は動かない
+- 書き方の並びは config.json の `DateFormats`（既定は `yyMMdd`、`yyyyMMdd`、`yyyy.MM`、`yyyy-MM-dd`）
+- 日付の書き方：`yyyy`（2026）、`yy`（26）、`MM`（09）、`M`（9）、`dd`（05）、`d`（5）。ほかの文字はそのまま出す（`yyyy.MM`、`yyyy年M月` など）
+- 入力欄では、キーの割り当てのうち `Text.*` だけを探す。ほかの場所では `Text.*` を除いて探す。そのため、同じキーに `Text.*` とほかのコマンドを並べて書ける（既定では Alt+↑ が、入力欄では `Text.Date.Next`、ほかでは `Current.Go.Up`）
 
 ## そのほか
 

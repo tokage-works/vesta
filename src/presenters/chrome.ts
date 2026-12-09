@@ -1,10 +1,12 @@
 // What the window's frame draws: which bars, the menu bar, the open popup and dialog, the frame
 // around a drop target.
 
+import type { Addition } from "../api/types";
 import type { MenuItem } from "../config/types";
 import { importChoices } from "../model/explorerImport";
 import { menuBarIndex, type PopupRequest } from "../state/popup";
-import type { Dialog, Frame } from "../state/store";
+import { DEFAULT_FOLDER_NAME } from "../model/fileOps";
+import type { Dialog, DialogKind, Frame } from "../state/store";
 import { itemLabel, type ItemLabel } from "./items";
 import { presenter } from "./view";
 
@@ -49,39 +51,50 @@ export const popupView = presenter(
   (popup): PopupRequest | null => popup,
 );
 
-export interface ExplorerRowVM {
+export interface ChecklistRowVM {
   name: string;
-  /** The file system path, or "" for places that have none. */
-  path: string;
+  /** A second, smaller line ("" for none). */
+  sub: string;
   /** A line above the row: the first row of the next Explorer window. */
   windowStart: boolean;
+  /** Cannot be checked. */
+  disabled: boolean;
 }
 
 export type DialogVM =
   | { kind: "about"; title: string; version: string }
   | {
-      kind: "explorer";
+      /** Rows to check, then OK: Explorer.Import, and the default items the settings files lack. */
+      kind: "checklist";
       title: string;
-      /** The text above the list, with the number of duplicates. */
+      /** The text above the list. */
       label: string;
-      /** The folders that would become new tabs; none when every Explorer tab is a duplicate. */
-      rows: ExplorerRowVM[];
+      /** Checked at first, unless disabled. */
+      rows: ChecklistRowVM[];
     }
   | {
       kind: "text";
       title: string;
       label: string;
       initial: string;
-      /** Characters selected at first; undefined selects everything. */
-      selectLength?: number;
+      /** Range selected at first, as [start, end); undefined selects everything. */
+      selection?: [number, number];
       /** Earlier inputs to pick from, newest first. */
       history: string[];
     };
 
-const TEXT_DIALOGS: Record<Exclude<Dialog["kind"], "about" | "explorer">, { title: string; label: string }> = {
+const TEXT_DIALOGS: Record<
+  Exclude<Dialog["kind"], "about" | "explorer" | "defaults">,
+  { title: string; label: string }
+> = {
   location: { title: "開く", label: "開く場所:" },
   goLocation: { title: "場所を指定", label: "移動する場所:" },
-  newFile: { title: "新規作成", label: "名前（拡張子がなければフォルダ）:" },
+  newFile: { title: "新規作成", label: "ファイル名:" },
+  newFolder: { title: "新しいフォルダー", label: "フォルダー名:" },
+  newFolderName: {
+    title: "新しいフォルダーの名前",
+    label: "名前（{yyMMdd} が今日の日付になる。空なら「新しいフォルダー」）:",
+  },
   pattern: { title: "パターンを指定して選択", label: "パターン (; 区切り):" },
 };
 
@@ -97,27 +110,58 @@ export const dialogView = presenter(
       );
       const dups = duplicates > 0 ? `（重複フォルダ ${duplicates} 件）` : "";
       return {
-        kind: "explorer",
+        kind: "checklist",
         title: "Explorer の取り込み",
         label:
           rows.length > 0
             ? `取り込むフォルダ${dups}。取り込んだ Explorer のタブは閉じます:`
             : `新しく取り込むフォルダはありません${dups}。OK で重複の Explorer のタブを閉じます`,
-        rows: rows.map((r) => ({ name: r.name, path: r.path ?? "", windowStart: r.windowStart })),
+        rows: rows.map((r) => ({ name: r.name, sub: r.path ?? "", windowStart: r.windowStart, disabled: false })),
       };
     }
+    if (dialog.kind === "defaults") return defaultsDialog(dialog.additions ?? []);
     const initial = dialog.initial ?? "";
-    // A new file's name is selected without its extension, ready to be typed over.
-    const dot = dialog.kind === "newFile" ? initial.lastIndexOf(".") : -1;
     return {
       kind: "text",
       ...TEXT_DIALOGS[dialog.kind],
       initial,
-      selectLength: dot > 0 ? dot : undefined,
+      selection: initialSelection(dialog.kind, initial),
       history: dialog.history ?? [],
     };
   },
 );
+
+/** The default items the settings files lack (docs/spec/config.md「既定の設定に増えた項目」). */
+export function defaultsDialog(additions: Addition[]): DialogVM {
+  return {
+    kind: "checklist",
+    title: "既定の設定に増えた項目",
+    label:
+      additions.length > 0
+        ? "既定の設定ファイルにあって、手元の設定ファイル（usr）に無い項目です。チェックした項目を足します（元のファイルは .bak に残します）:"
+        : "既定の設定ファイルにあって、手元の設定ファイル（usr）に無い項目はありません",
+    rows: additions.map((a) => ({
+      name: a.label,
+      sub: a.placeable ? a.file : `${a.file}・足す場所が決まらないので、手で足してください`,
+      windowStart: false,
+      disabled: !a.placeable,
+    })),
+  };
+}
+
+/**
+ * What a text dialog selects at first. A new file's name is selected without its extension, ready
+ * to be typed over. A new folder's name set by the NewFolderName option (`261209_`) gets the caret
+ * at its end, to type the rest; the default name is selected whole.
+ */
+export function initialSelection(kind: DialogKind, initial: string): [number, number] | undefined {
+  if (kind === "newFile") {
+    const dot = initial.lastIndexOf(".");
+    return dot > 0 ? [0, dot] : undefined;
+  }
+  if (kind === "newFolder" && initial !== DEFAULT_FOLDER_NAME) return [initial.length, initial.length];
+  return undefined;
+}
 
 /** The frame around what a drag is over, or null. */
 export const dropFrameView = presenter(

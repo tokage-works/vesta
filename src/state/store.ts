@@ -2,8 +2,9 @@
 // files of this folder (loading.ts, navigation.ts, fileActions.ts, ...).
 
 import { create } from "zustand";
-import type { DiskFree, Entry, ExplorerTab, FolderInfo } from "../api/types";
+import type { Addition, DiskFree, Entry, ExplorerTab, FolderInfo } from "../api/types";
 import { DEFAULT_COLUMNS } from "../model/columns";
+import { DEFAULT_DATE_FORMATS } from "../model/dateText";
 import type { RenamePart } from "../model/fileOps";
 import { OPEN_GATE, type Gate } from "../model/gate";
 import { modeOf, type Mode } from "../model/mode";
@@ -99,6 +100,10 @@ export interface Options {
   TwoRows: boolean;
   /** Panes per row before the second row starts. */
   TwoRowsMax: number;
+  /** Name of a new folder, `{fmt}` being today's date (Vesta only; docs/spec/fileops.md). "" for the usual name. */
+  NewFolderName: string;
+  /** Formats Text.Date goes through (Vesta only; docs/spec/commands.md「入力欄」). */
+  DateFormats: string[];
   MenuVisible: boolean;
   ToolVisible: boolean;
   LinkVisible: boolean;
@@ -122,13 +127,16 @@ export const DEFAULT_OPTIONS: Options = {
   ColumnWidths: DEFAULT_WIDTHS,
   TwoRows: false,
   TwoRowsMax: 6,
+  NewFolderName: "",
+  DateFormats: [...DEFAULT_DATE_FORMATS],
   MenuVisible: true,
   ToolVisible: true,
   LinkVisible: true,
   StatusVisible: true,
 };
 
-export type DialogKind = "location" | "goLocation" | "newFile" | "pattern" | "explorer" | "about";
+export type DialogKind =
+  "location" | "goLocation" | "newFile" | "newFolder" | "newFolderName" | "pattern" | "explorer" | "defaults" | "about";
 
 export interface Dialog {
   kind: DialogKind;
@@ -137,6 +145,8 @@ export interface Dialog {
   history?: string[];
   /** The Explorer tabs to choose from (Explorer.Import). */
   explorer?: ExplorerTab[];
+  /** The default items the user's settings files lack (Option.CheckDefaults, and at startup). */
+  additions?: Addition[];
 }
 
 export interface AppState {

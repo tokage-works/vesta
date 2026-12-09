@@ -26,6 +26,14 @@ describe("normalizeOptions", () => {
     expect(norm({ Insert: 3 }).Insert).toBe(DEFAULT_OPTIONS.Insert);
   });
 
+  it("reads the name of a new folder and the date formats", () => {
+    expect(norm({ NewFolderName: "{yyMMdd}_" }).NewFolderName).toBe("{yyMMdd}_");
+    expect(norm({ NewFolderName: 3 }).NewFolderName).toBe("");
+    expect(norm({ DateFormats: ["yyyy", "", 1] }).DateFormats).toEqual(["yyyy"]);
+    expect(norm({ DateFormats: [] }).DateFormats).toEqual(DEFAULT_OPTIONS.DateFormats);
+    expect(norm({}).DateFormats).toEqual(["yyMMdd", "yyyyMMdd", "yyyy.MM", "yyyy-MM-dd"]);
+  });
+
   it("falls back for wrong types and clamps sizes", () => {
     expect(norm({ GridLine: "yes" }).GridLine).toBe(DEFAULT_OPTIONS.GridLine);
     expect(norm({ MenuVisible: 0 }).MenuVisible).toBe(true);

@@ -26,6 +26,12 @@
   <bind modifier="C"   key="O" command="File.Open"/>
   <bind modifier="CS"  key="O" command="Explorer.Import"/>
 
+  <!-- 入力欄（名前の変更、アドレスバー、ダイアログ）：Ctrl+; で今日の日付。続けて押すと書き方が替わる。
+       Alt+↑/↓ で入れた日付を1日後/前へ。入力欄の外では、同じキーはほかの割り当て（Alt+↑ は上のフォルダへ）が効く -->
+  <bind modifier="C"   key=";" command="Text.Date"/>
+  <bind modifier="A"   key="↑" command="Text.Date.Next"/>
+  <bind modifier="A"   key="↓" command="Text.Date.Prev"/>
+
   <!-- タブ -->
   <bind modifier="C"   key="W" command="Current.Close"/>
   <bind modifier="CS"  key="W" command="Others.Close"/>
