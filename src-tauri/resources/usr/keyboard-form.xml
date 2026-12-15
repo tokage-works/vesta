@@ -4,8 +4,8 @@
   一覧にフォーカスがあるときは keyboard-folder.xml の割り当てが先に効く。
   modifier：C=Ctrl、S=Shift、A=Alt、W=Windows の組み合わせ（空なら修飾なし）。
   移動のコマンドでは、押している修飾キーが開き方になる（Ctrl：横に追加、Shift：隠して追加）。
-  書式：https://github.com/khlizard/vesta/blob/main/docs/spec/config.md
-  使えるコマンド：https://github.com/khlizard/vesta/blob/main/docs/spec/commands.md
+  書式：https://github.com/tokage-works/vesta/blob/main/docs/spec/config.md
+  使えるコマンド：https://github.com/tokage-works/vesta/blob/main/docs/spec/commands.md
 -->
 <keyboard name="form">
   <!-- 移動 -->

@@ -4,6 +4,8 @@
 
 タブ型ファイラ "Avesta" を参考に、Tauri で作り直す。アプリの名前は Vesta（識別子 `io.github.khlizard.vesta`）
 
+リポジトリは `tokage-works/vesta`（2026-12-15 に `khlizard/vesta` から移した）。識別子は変えない（設定フォルダ `%APPDATA%\<識別子>\` が変わり、使っている人の設定が引き継がれないため）
+
 ## 方針
 
 - Avesta（C++/WTL）のコードは移植しない。挙動を仕様として取り出し、Rust と Web UI で作り直す

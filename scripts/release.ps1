@@ -26,7 +26,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
-$RepoUrl = "https://github.com/khlizard/vesta"   # same as REPO_URL in src-tauri/src/update.rs
+$RepoUrl = "https://github.com/tokage-works/vesta"   # same as repository in src-tauri/Cargo.toml (REPO_URL in update.rs)
 $PackId = "Vesta"
 $Vpk = Join-Path $PSScriptRoot "vpk.ps1"
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -104,7 +104,7 @@ try {
   # ---- pack
   Invoke-Native "vpk pack" {
     & $Vpk pack -u $PackId -v $version -p $Publish -e vesta.exe -o $Releases -r win-x64 `
-      --packTitle Vesta --packAuthors khlizard `
+      --packTitle Vesta --packAuthors "tokage works" `
       -i (Join-Path $Root "src-tauri/icons/icon.ico") `
       --framework webview2 --releaseNotes $NotesFile
   }

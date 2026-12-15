@@ -53,7 +53,7 @@ describe("linkAction", () => {
 
 describe("web addresses in execute", () => {
   it("are kept as written", () => {
-    expect(normalizeExecute("https://github.com/khlizard/vesta")).toBe("https://github.com/khlizard/vesta");
+    expect(normalizeExecute("https://github.com/tokage-works/vesta")).toBe("https://github.com/tokage-works/vesta");
     expect(normalizeExecute("SYSTEM/cmd.exe")).toBe("SYSTEM\\cmd.exe");
   });
 });

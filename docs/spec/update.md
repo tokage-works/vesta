@@ -1,6 +1,6 @@
 # インストールと自動更新
 
-Velopack で配布し、GitHub Releases（https://github.com/khlizard/vesta ）から自動で更新する。
+Velopack で配布し、GitHub Releases（https://github.com/tokage-works/vesta ）から自動で更新する。
 
 ## インストール
 

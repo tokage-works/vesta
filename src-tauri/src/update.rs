@@ -11,9 +11,9 @@ use std::sync::Mutex;
 
 use velopack::{UpdateCheck, UpdateManager, VelopackApp, VelopackAsset};
 
-/// Where releases are published (`vpk upload github`).
+/// Where releases are published (`vpk upload github`): `repository` in Cargo.toml.
 #[cfg(not(feature = "dev-feed"))]
-pub const REPO_URL: &str = "https://github.com/khlizard/vesta";
+pub const REPO_URL: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// The folder under the Dropbox root that holds the development packages (same in dist-dev.ps1).
 #[cfg(feature = "dev-feed")]

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Vesta のリンクバー。path は場所（フルパス、%環境変数%、DRIVES などの別名）。
-  書き方：https://github.com/khlizard/vesta/blob/main/docs/spec/navigation.md と config.md
+  書き方：https://github.com/tokage-works/vesta/blob/main/docs/spec/navigation.md と config.md
   depth：0 はただのボタン。1 以上はその階層までサブフォルダをメニューに展開する。省略すると制限なし。
   include-files="true" でファイルもメニューに入れる。子の <menu> だけを持つ項目はメニューになる。
   場所が見つからない項目は、灰色の文字と × で表示される。

@@ -8,7 +8,7 @@ Windows 用のタブ型ファイラ。開いたタブを横に並べて表示し
 
 ## インストール
 
-[Releases](https://github.com/khlizard/vesta/releases) の `Vesta-win-Setup.exe` を実行する（Windows 10 / 11、x64。管理者権限は要らない）。インストールせずに使うなら、`Vesta-win-Portable.zip` を展開して `Vesta.exe` を実行する。
+[Releases](https://github.com/tokage-works/vesta/releases) の `Vesta-win-Setup.exe` を実行する（Windows 10 / 11、x64。管理者権限は要らない）。インストールせずに使うなら、`Vesta-win-Portable.zip` を展開して `Vesta.exe` を実行する。
 
 - 画面の文字は日本語だけ
 - WebView2 ランタイムを使う。Setup は、無ければ一緒に入れる。Portable 版では先に入れておく（Windows 11 には初めから入っている）

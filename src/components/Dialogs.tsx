@@ -149,7 +149,7 @@ function AboutDialog({ vm }: { vm: Extract<DialogVM, { kind: "about" }> }) {
         <p>
           タブ型ファイラ Avesta を参考に、使いやすい形でリメイクしたものです。
           <br />
-          https://github.com/khlizard/vesta
+          https://github.com/tokage-works/vesta
           <br />
           MIT ライセンス。アイコンは Lucide（ISC ライセンス）。
         </p>

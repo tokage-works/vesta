@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn urls_are_recognised() {
-        assert!(is_http_url("https://github.com/khlizard/vesta"));
+        assert!(is_http_url("https://github.com/tokage-works/vesta"));
         assert!(is_http_url("HTTP://example.com"));
         assert!(!is_http_url("C:\\https\\x"));
         assert!(!is_http_url("ftp://example.com"));

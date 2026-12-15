@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Vesta のメニューバー。書式：https://github.com/khlizard/vesta/blob/main/docs/spec/config.md
-  使えるコマンド：https://github.com/khlizard/vesta/blob/main/docs/spec/commands.md
+  Vesta のメニューバー。書式：https://github.com/tokage-works/vesta/blob/main/docs/spec/config.md
+  使えるコマンド：https://github.com/tokage-works/vesta/blob/main/docs/spec/commands.md
   text の _X は X をアクセスキーにする。<menu/> は区切り線。
   image はアイコンの番号（config.md「image の番号」）。
 -->
@@ -161,7 +161,7 @@
 
   <menu text="ヘルプ(_H)">
     <menu text="更新して再起動(_U)"         command="System.Update"/>
-    <menu text="Vesta のサイト(_W)"         execute="https://github.com/khlizard/vesta"/>
+    <menu text="Vesta のサイト(_W)"         execute="https://github.com/tokage-works/vesta"/>
     <menu/>
     <menu text="バージョン情報(_A)"         command="System.About"/>
   </menu>

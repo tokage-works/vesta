@@ -110,7 +110,7 @@ try {
   $vpk = Join-Path $PSScriptRoot "vpk.ps1"
   Invoke-Native "vpk pack" {
     & $vpk pack -u $PackId -v $packVersion -c $Channel -p $Publish -e vesta.exe -o $Packed -r win-x64 `
-      --packTitle Vesta --packAuthors khlizard `
+      --packTitle Vesta --packAuthors "tokage works" `
       -i (Join-Path $Root "src-tauri/icons/icon.ico") `
       --framework webview2 --delta None
   }
