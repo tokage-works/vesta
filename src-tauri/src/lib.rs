@@ -11,6 +11,7 @@ mod explorer;
 mod fileops;
 mod icons;
 mod launch;
+mod links;
 mod listing;
 mod location;
 mod logfile;
@@ -100,6 +101,19 @@ async fn open_items(
     cwd: Option<String>,
 ) -> Result<(), String> {
     launch::open(locations, verb, args, cwd, Hwnd::of_or_none(&window)).await
+}
+
+/// Opens one of the About dialog's links in the default browser.
+#[tauri::command]
+async fn open_link(window: WebviewWindow, link: links::Link) -> Result<(), String> {
+    launch::open(
+        vec![link.url().to_string()],
+        None,
+        None,
+        None,
+        Hwnd::of_or_none(&window),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -315,6 +329,7 @@ pub fn run() {
             disk_free,
             watch_folders,
             open_items,
+            open_link,
             explorer_tabs,
             close_explorer_tabs,
             key_state,

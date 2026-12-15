@@ -2,6 +2,7 @@
 // Spec: docs/spec/ui.md「モード」
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { AboutLink } from "../api/types";
 import { formatBuildTime } from "../model/buildTime";
 import { isImeKey, modsOf } from "../model/input";
 import { NO_MODS, type Mods } from "../model/navigation";
@@ -139,6 +140,15 @@ function ChecklistDialog({ vm }: { vm: Extract<DialogVM, { kind: "checklist" }> 
   );
 }
 
+/** A link of the About dialog: a button (not `<a href>`), opened by the backend in the default browser. */
+function LinkButton({ link, children }: { link: AboutLink; children: ReactNode }) {
+  return (
+    <button type="button" className="dlg-link" onClick={() => dispatch({ type: "about.link", link })}>
+      {children}
+    </button>
+  );
+}
+
 function AboutDialog({ vm }: { vm: Extract<DialogVM, { kind: "about" }> }) {
   return (
     <Frame title={vm.title}>
@@ -146,13 +156,17 @@ function AboutDialog({ vm }: { vm: Extract<DialogVM, { kind: "about" }> }) {
         <div className="dlg-about-name">Vesta</div>
         <div>バージョン {vm.version}</div>
         <div>ビルド {formatBuildTime(__BUILD_TIME__)}</div>
-        <p>
-          タブ型ファイラ Avesta を参考に、使いやすい形でリメイクしたものです。
-          <br />
-          https://github.com/tokage-works/vesta
-          <br />
-          MIT ライセンス。アイコンは Lucide（ISC ライセンス）。
-        </p>
+        <p>タブ型ファイラ Avesta を参考に、使いやすい形でリメイクしたものです。</p>
+        <div>
+          制作：
+          <LinkButton link="site">tokage works</LinkButton>
+        </div>
+        <div className="dlg-about-links">
+          <LinkButton link="github">このツールのページ（GitHub）</LinkButton>
+          <LinkButton link="x">X</LinkButton>
+          <LinkButton link="booth">BOOTH</LinkButton>
+        </div>
+        <p>MIT ライセンス。アイコンは Lucide（ISC ライセンス）。</p>
       </div>
     </Frame>
   );

@@ -1,6 +1,7 @@
 // Everything a view can tell the root: what happened, never what to do about it.
 // The root (dispatch.ts) decides, from the mode the window is in (docs/spec/ui.md「モード」).
 
+import type { AboutLink } from "../api/types";
 import type { MenuItem } from "../config/types";
 import type { Mods } from "../model/navigation";
 import type { SelMods } from "../model/selection";
@@ -122,4 +123,6 @@ export type UiEvent =
   | { type: "dialog.confirm"; text: string; mods: Mods }
   /** OK of a checklist dialog, with the indexes of the checked rows. */
   | { type: "dialog.chosen"; chosen: number[] }
-  | { type: "dialog.close" };
+  | { type: "dialog.close" }
+  /** A link of the About dialog was clicked. */
+  | { type: "about.link"; link: AboutLink };

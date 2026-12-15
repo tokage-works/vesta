@@ -80,6 +80,10 @@ npm run tauri dev
 
 仕様は [docs/spec/](docs/spec/)、検証とリリースの手順は [docs/development.md](docs/development.md) にある。
 
+## 作った人
+
+tokage works（[サイト](https://tokage-lab.com/)・[X](https://x.com/vrctokage)・[BOOTH](https://tokageworks.booth.pm/)）。アプリの「ヘルプ」→「バージョン情報」からも開けます。
+
 ## ライセンス
 
 [MIT ライセンス](LICENSE)。

@@ -31,6 +31,7 @@ vi.mock("../api/backend", () => ({
       return { kind: "file", location: input, parent: folder(input.slice(0, input.lastIndexOf("\\"))) };
     }),
     openItems: vi.fn(async () => {}),
+    openLink: vi.fn(async () => {}),
     diskFree: vi.fn(async () => null),
     watchFolders: vi.fn(async () => {}),
     writeState: vi.fn(async () => {}),
@@ -221,6 +222,18 @@ describe("dialog", () => {
     expect(keyUp("Alt")).toBe(false);
     dispatch({ type: "item", item: { command: "Current.Close" }, mods: none });
     expect(tabIds()).toEqual(["a", "b"]);
+  });
+
+  it("opens an About link only while the About dialog is shown", async () => {
+    dispatch({ type: "about.link", link: "site" });
+    setState({ dialog: null });
+    dispatch({ type: "about.link", link: "x" });
+    await Promise.resolve();
+    expect(backend.openLink).not.toHaveBeenCalled();
+    setState({ dialog: { kind: "about" } });
+    dispatch({ type: "about.link", link: "booth" });
+    expect(backend.openLink).toHaveBeenCalledWith("booth");
+    expect(getState().dialog).toMatchObject({ kind: "about" });
   });
 });
 

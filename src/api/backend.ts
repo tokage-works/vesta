@@ -2,6 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AboutLink,
   Addition,
   AddResult,
   AppInfo,
@@ -36,6 +37,8 @@ export const backend = {
   explorerTabs: () => invoke<ExplorerTab[]>("explorer_tabs"),
   /** Closes the Explorer tabs taken in; how many stayed open. */
   closeExplorerTabs: (targets: ExplorerTarget[]) => invoke<number>("close_explorer_tabs", { targets }),
+  /** Opens one of the About dialog's links in the default browser. */
+  openLink: (link: AboutLink) => invoke<void>("open_link", { link }),
   keyState: () => invoke<Modifiers>("key_state"),
   fileOp: (op: FileOp) => invoke<OpResult>("file_op", { op }),
   undo: () => invoke<string | null>("undo"),

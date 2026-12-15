@@ -380,5 +380,9 @@ export function dispatch(e: UiEvent): void {
     case "dialog.close":
       closeDialog();
       return;
+    case "about.link":
+      // Only from the About dialog on screen: a click that arrives after it closed does nothing.
+      if (s.dialog?.kind === "about") attempt(backend.openLink(e.link));
+      return;
   }
 }

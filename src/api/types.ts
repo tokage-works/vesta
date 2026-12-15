@@ -8,6 +8,9 @@ export interface AppInfo {
   devFeed: boolean;
 }
 
+/** A link of the About dialog; its address is fixed in src-tauri/src/links.rs. */
+export type AboutLink = "site" | "github" | "x" | "booth";
+
 export interface FolderInfo {
   /** File system path, Shell parsing name (`::{GUID}`, `\\server`) or `DESKTOP` (namespace root). */
   location: string;

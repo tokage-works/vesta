@@ -25,6 +25,7 @@
 - [ ] `var/session.json` を消す、または壊すと、既定の大きさで開く
 - [ ] タブ、オプション、列幅を変えてすぐ（0.5 秒以内に）閉じても、次の起動で残っている
 - [ ] 「ファイル → 終了」でも位置が残り、ウィンドウが閉じる
+- [ ] 「ヘルプ → バージョン情報」に「制作：tokage works」と、このツールのページ（GitHub）・X・BOOTH のリンクが並ぶ。押すと既定のブラウザでそれぞれ https://tokage-lab.com/ 、https://github.com/tokage-works/vesta 、https://x.com/vrctokage 、https://tokageworks.booth.pm/ が開き、ダイアログは開いたまま
 
 ## モードとキー（ルートの作り替えのあと）
 
