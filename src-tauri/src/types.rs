@@ -64,8 +64,8 @@ pub struct Entry {
     pub sync_state: Option<SyncState>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// A folder's items. Sent to the frontend in a compact form: `listing::wire`.
+#[derive(Debug, Clone)]
 pub struct Listing {
     pub folder: FolderInfo,
     pub entries: Vec<Entry>,

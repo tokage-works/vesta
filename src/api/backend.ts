@@ -19,6 +19,7 @@ import type {
   UiConfigResponse,
   WindowPlacement,
 } from "./types";
+import { decodeListing, type WireListing } from "./wire";
 
 export const backend = {
   /** usr/*.xml as read by the backend; `warnings` names the files that fell back to the built-in ones. */
@@ -26,7 +27,8 @@ export const backend = {
   /** At `startup`, only the items not offered before (and all count as offered from then on). */
   defaultAdditions: (startup: boolean) => invoke<Addition[]>("default_additions", { startup }),
   addDefaultItems: (chosen: string[]) => invoke<AddResult>("add_default_items", { chosen }),
-  listFolder: (location: string, showHidden: boolean) => invoke<Listing>("list_folder", { location, showHidden }),
+  listFolder: (location: string, showHidden: boolean): Promise<Listing> =>
+    invoke<WireListing>("list_folder", { location, showHidden }).then(decodeListing),
   resolveLocation: (input: string) => invoke<Resolved>("resolve_location", { input }),
   folderAncestors: (location: string) => invoke<FolderInfo[]>("folder_ancestors", { location }),
   diskFree: (location: string) => invoke<DiskFree | null>("disk_free", { location }),

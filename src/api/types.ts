@@ -56,6 +56,7 @@ export interface Entry {
   syncState: SyncState | null;
 }
 
+/** A folder's items. The backend sends them in a compact form, decoded in `./wire.ts`. */
 export interface Listing {
   folder: FolderInfo;
   entries: Entry[];

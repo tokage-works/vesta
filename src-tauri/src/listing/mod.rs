@@ -2,9 +2,13 @@
 //!
 //! - `fs`: file-system folders via FindFirstFileExW (fast path).
 //! - `shell`: virtual folders via IEnumShellItems.
+//! - `wire`: the compact form sent to the frontend.
 
 mod fs;
 mod shell;
+mod wire;
+
+pub use wire::WireListing;
 
 use std::time::Instant;
 
@@ -15,9 +19,11 @@ use crate::com::{self, wide};
 use crate::location;
 use crate::types::{DiskFree, Listing};
 
-/// `list` on the listing threads.
-pub async fn list_async(location: String, show_hidden: bool) -> Result<Listing, String> {
-    com::list_pool().run(move || list(&location, show_hidden)).await?
+/// `list` on the listing threads, in the form sent to the frontend.
+pub async fn list_async(location: String, show_hidden: bool) -> Result<wire::WireListing, String> {
+    com::list_pool()
+        .run(move || list(&location, show_hidden).map(wire::encode))
+        .await?
 }
 
 /// `disk_free` on the listing threads.

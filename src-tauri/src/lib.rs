@@ -29,8 +29,7 @@ mod window_state;
 use com::Hwnd;
 use tauri::{Emitter, Manager, WebviewWindow};
 use types::{
-    AppInfo, ClipFiles, DiskFree, ExplorerTab, ExplorerTarget, FileOp, FolderInfo, Listing, Modifiers, OpResult,
-    Resolved,
+    AppInfo, ClipFiles, DiskFree, ExplorerTab, ExplorerTarget, FileOp, FolderInfo, Modifiers, OpResult, Resolved,
 };
 
 /// The version shown and logged. `scripts/dist-dev.ps1` builds with the version of its package
@@ -50,7 +49,7 @@ fn app_info() -> AppInfo {
 }
 
 #[tauri::command]
-async fn list_folder(location: String, show_hidden: bool) -> Result<Listing, String> {
+async fn list_folder(location: String, show_hidden: bool) -> Result<listing::WireListing, String> {
     listing::list_async(location, show_hidden).await
 }
 
