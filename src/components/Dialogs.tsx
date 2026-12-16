@@ -3,7 +3,6 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AboutLink } from "../api/types";
-import { formatBuildTime } from "../model/buildTime";
 import { isImeKey, modsOf } from "../model/input";
 import { NO_MODS, type Mods } from "../model/navigation";
 import { dialogView, type DialogVM } from "../presenters/chrome";
@@ -155,7 +154,7 @@ function AboutDialog({ vm }: { vm: Extract<DialogVM, { kind: "about" }> }) {
       <div className="dlg-about">
         <div className="dlg-about-name">Vesta</div>
         <div>バージョン {vm.version}</div>
-        <div>ビルド {formatBuildTime(__BUILD_TIME__)}</div>
+        {vm.build && <div>{vm.build}</div>}
         <p>タブ型ファイラ Avesta を参考に、使いやすい形でリメイクしたものです。</p>
         <div>
           制作：

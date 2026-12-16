@@ -3,6 +3,7 @@
 
 import type { Addition } from "../api/types";
 import type { MenuItem } from "../config/types";
+import { buildLabel } from "../model/buildTime";
 import { importChoices } from "../model/explorerImport";
 import { menuBarIndex, type PopupRequest } from "../state/popup";
 import { DEFAULT_FOLDER_NAME } from "../model/fileOps";
@@ -62,7 +63,12 @@ export interface ChecklistRowVM {
 }
 
 export type DialogVM =
-  | { kind: "about"; title: string; version: string }
+  | {
+      kind: "about";
+      title: string;
+      version: string;
+      /** `ビルド 0AB3C · e35b2d1` (model/buildTime.ts). */ build: string;
+    }
   | {
       /** Rows to check, then OK: Explorer.Import, and the default items the settings files lack. */
       kind: "checklist";
@@ -102,7 +108,10 @@ export const dialogView = presenter(
   (s) => [s.app.dialog, s.app.appVersion, s.app.tabs.tabs] as const,
   (dialog, version, tabs): DialogVM | null => {
     if (!dialog) return null;
-    if (dialog.kind === "about") return { kind: "about", title: "バージョン情報", version };
+    if (dialog.kind === "about") {
+      const build = buildLabel({ time: __BUILD_TIME__, commit: __BUILD_COMMIT__, dirty: __BUILD_DIRTY__ });
+      return { kind: "about", title: "バージョン情報", version, build };
+    }
     if (dialog.kind === "explorer") {
       const { rows, duplicates } = importChoices(
         dialog.explorer ?? [],
