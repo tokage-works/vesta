@@ -67,15 +67,27 @@ async function watchWindow() {
   await win.onResized(saveSessionSoon).catch((e) => logLine("window resize events", e));
   // The window is destroyed after this handler returns, unless the close is cancelled.
   await win
-    .onCloseRequested(async (event) => {
-      if (!(await mayClose())) {
-        event.preventDefault();
-        return;
-      }
-      await flushState();
-    })
+    .onCloseRequested(closeRequested)
     // Without this handler nothing is written when the window closes.
     .catch((e) => logLine("window close events", e));
+}
+
+/** When the window is still there this long after saving, closing it did not get through. */
+export const CLOSE_FALLBACK_MS = 3000;
+
+/**
+ * The window is asked to close (its close button, System.Exit, another program): asks first when
+ * a file operation is running, then writes what is unsaved.
+ */
+export async function closeRequested(event: { preventDefault(): void }): Promise<void> {
+  if (!(await mayClose())) {
+    event.preventDefault();
+    return;
+  }
+  await flushState();
+  // Tauri destroys the window after this returns, and this page goes with it. When that request
+  // is lost on its way (docs/spec/ui.md「ウィンドウ」), everything is saved by now: end the app.
+  setTimeout(() => void backend.exitApp().catch(() => {}), CLOSE_FALLBACK_MS);
 }
 
 /**

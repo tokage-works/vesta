@@ -9,6 +9,7 @@ mod dragdrop;
 mod droptarget;
 mod explorer;
 mod fileops;
+mod hidden_windows;
 mod icons;
 mod launch;
 mod links;
@@ -272,6 +273,16 @@ async fn update_check() -> Result<Option<String>, String> {
     com::blocking(update::check_and_download).await?
 }
 
+/// Ends the app when the window did not close after the frontend saved everything
+/// (docs/spec/ui.md「ウィンドウ」). Not async: it runs on the main thread straight from the
+/// WebView's request, so it works even when the requests through tao's event loop are lost.
+#[tauri::command]
+fn exit_app() {
+    logfile::line("the window did not close after saving; exiting");
+    update::apply_on_exit();
+    std::process::exit(0);
+}
+
 /// Applies the downloaded update and restarts (the process exits).
 #[tauri::command]
 async fn update_restart() -> Result<(), String> {
@@ -319,6 +330,12 @@ pub fn run() {
             if let Err(e) = droptarget::install(&window) {
                 logfile::line(&format!("drop target: {e}"));
             }
+            // The plugins have made their windows by now. Fewer than two would mean one is
+            // missing or tao named its window otherwise: WM_CLOSE could then break the app again.
+            let kept = hidden_windows::protect(&app.config().identifier);
+            if kept.len() < 2 {
+                logfile::line(&format!("hidden windows kept open: {kept:?}"));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -357,6 +374,7 @@ pub fn run() {
             link_folder,
             startup_paths,
             confirm,
+            exit_app,
         ])
         .build(context);
     let app = match app {

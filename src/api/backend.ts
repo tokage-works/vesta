@@ -59,6 +59,8 @@ export const backend = {
     invoke<void>("drop_on_item", { sources, item, x, y, rightButton }),
   /** Asks a yes / no question in a Windows message box in front of the window ("No" by default). */
   confirm: (text: string) => invoke<boolean>("confirm", { text }),
+  /** Ends the app at once (everything must be saved first): when closing the window did not end it. */
+  exitApp: () => invoke<void>("exit_app"),
   readState: (name: string) => invoke<string | null>("read_state", { name }),
   writeState: (name: string, json: string) => invoke<void>("write_state", { name, json }),
   /** Sets an unreadable var/<name>.json aside as <name>.bad.json. */
