@@ -132,6 +132,11 @@ async fn undo(window: WebviewWindow) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+async fn redo(window: WebviewWindow) -> Result<Option<String>, String> {
+    fileops::redo(Hwnd::of_or_none(&window)).await
+}
+
+#[tauri::command]
 async fn clipboard_set_files(paths: Vec<String>, cut: bool) -> Result<(), String> {
     clipboard::set_files(paths, cut).await
 }
@@ -351,6 +356,7 @@ pub fn run() {
             key_state,
             file_op,
             undo,
+            redo,
             clipboard_set_files,
             clipboard_get_files,
             clipboard_set_text,

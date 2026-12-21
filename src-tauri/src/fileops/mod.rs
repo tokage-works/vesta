@@ -22,8 +22,8 @@ use windows::core::PCWSTR;
 
 use crate::com::{self, Hwnd, err, shell_item, wide};
 use crate::types::{FileOp, OpResult};
-pub(crate) use history::undo_sync;
-use history::{Entry, record};
+use history::{Entry, forget_redo, record};
+pub(crate) use history::{redo_sync, undo_sync};
 use session::{Kind, NO_FLAGS, NO_SINK, Outcome, run_session};
 
 /// Runs `op`. `owner` is the parent window of progress/confirm dialogs.
@@ -35,6 +35,12 @@ pub async fn execute(op: FileOp, owner: Hwnd) -> Result<OpResult, String> {
 /// or `None` when the history is empty.
 pub async fn undo(owner: Hwnd) -> Result<Option<String>, String> {
     com::op_pool().run(move || undo_sync(owner, false)).await?
+}
+
+/// Redoes the most recently undone operation. Returns a short description of what was redone,
+/// or `None` when there is nothing to redo.
+pub async fn redo(owner: Hwnd) -> Result<Option<String>, String> {
+    com::op_pool().run(move || redo_sync(owner, false)).await?
 }
 
 /// Lower-cased names of the `sources` that already have an item of the same name in `dest`.
@@ -85,7 +91,7 @@ pub(crate) fn execute_sync(op: FileOp, owner: Hwnd, silent: bool) -> Result<OpRe
                 .ok_events(Kind::Delete)
                 .filter_map(|e| e.created.clone().map(|c| (e.source.clone(), c)))
                 .collect();
-            let entry = (!items.is_empty()).then_some(Entry::Restore { items });
+            let entry = (!items.is_empty()).then_some(Entry::Restore { items, label: "削除" });
             (out.result(Vec::new()), entry)
         }
         FileOp::Delete { paths } => {
@@ -98,6 +104,8 @@ pub(crate) fn execute_sync(op: FileOp, owner: Hwnd, silent: bool) -> Result<OpRe
         FileOp::NewFolder { parent, name } => new_item(&parent, &name, true, owner, silent)?,
         FileOp::NewFile { parent, name } => new_item(&parent, &name, false, owner, silent)?,
     };
+    // Something new was done (recorded or not): what was undone before is not redone over it.
+    forget_redo();
     if let Some(entry) = entry {
         record(entry);
         result.undoable = true;
@@ -351,6 +359,14 @@ mod tests {
 
     fn undo_it() -> String {
         undo_sync(Hwnd::NONE, true).unwrap().expect("history entry")
+    }
+
+    fn redo_it() -> String {
+        redo_sync(Hwnd::NONE, true).unwrap().expect("redo entry")
+    }
+
+    fn redo_len() -> usize {
+        com::lock(history::redo_history()).len()
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -804,6 +820,114 @@ mod tests {
                     true
                 )
             );
+        });
+    }
+
+    #[test]
+    fn copy_undo_redo_undo() {
+        let (_tmp, src, dst) = two_dirs();
+        fs::write(src.join("vesta-redo-copy.txt"), "c").unwrap();
+        let (a, d) = (s(&src.join("vesta-redo-copy.txt")), s(&dst));
+        on_op(move || {
+            exec(FileOp::Copy {
+                sources: vec![a],
+                dest: d,
+            });
+            undo_it();
+            assert!(!dst.join("vesta-redo-copy.txt").exists());
+            // The copy comes back out of the Recycle Bin.
+            assert!(redo_it().contains("コピーをやり直しました"));
+            assert_eq!(fs::read_to_string(dst.join("vesta-redo-copy.txt")).unwrap(), "c");
+            assert!(undo_it().contains("コピー"));
+            assert!(!dst.join("vesta-redo-copy.txt").exists());
+        });
+    }
+
+    #[test]
+    fn move_and_rename_undo_redo() {
+        let (_tmp, src, dst) = two_dirs();
+        fs::write(src.join("m.txt"), "m").unwrap();
+        let (a, d) = (s(&src.join("m.txt")), s(&dst));
+        on_op(move || {
+            exec(FileOp::Move {
+                sources: vec![a],
+                dest: d,
+            });
+            undo_it();
+            assert!(src.join("m.txt").exists());
+            assert!(redo_it().contains("移動をやり直しました"));
+            assert!(dst.join("m.txt").exists() && !src.join("m.txt").exists());
+
+            exec(FileOp::Rename {
+                path: s(&dst.join("m.txt")),
+                new_name: "r.txt".into(),
+            });
+            undo_it();
+            assert!(dst.join("m.txt").exists());
+            assert!(redo_it().contains("名前の変更をやり直しました"));
+            assert!(dst.join("r.txt").exists() && !dst.join("m.txt").exists());
+            // Undo, redo, undo again: always the same two states.
+            undo_it();
+            redo_it();
+            assert!(dst.join("r.txt").exists());
+        });
+    }
+
+    #[test]
+    fn recycle_undo_redo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("vesta-redo-recycle.txt");
+        fs::write(&file, "r").unwrap();
+        let p = s(&file);
+        on_op(move || {
+            exec(FileOp::Recycle { paths: vec![p] });
+            undo_it();
+            assert!(file.exists());
+            assert!(redo_it().contains("削除をやり直しました"));
+            assert!(!file.exists());
+            assert!(undo_it().contains("削除を元に戻しました"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), "r");
+        });
+    }
+
+    #[test]
+    fn a_new_operation_forgets_what_could_be_redone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let parent = s(&dir);
+        on_op(move || {
+            exec(FileOp::NewFolder {
+                parent: parent.clone(),
+                name: "a".into(),
+            });
+            undo_it();
+            assert!(redo_len() > 0);
+            exec(FileOp::NewFolder {
+                parent,
+                name: "b".into(),
+            });
+            assert_eq!(redo_len(), 0);
+            assert_eq!(redo_sync(Hwnd::NONE, true).unwrap(), None);
+        });
+    }
+
+    #[test]
+    fn redo_does_not_replace_and_can_be_tried_again() {
+        let (_tmp, src, dst) = two_dirs();
+        fs::write(src.join("x.txt"), "moved").unwrap();
+        let (a, d) = (s(&src.join("x.txt")), s(&dst));
+        on_op(move || {
+            exec(FileOp::Move {
+                sources: vec![a],
+                dest: d,
+            });
+            undo_it();
+            fs::write(dst.join("x.txt"), "newer").unwrap();
+            assert_eq!(redo_sync(Hwnd::NONE, true), Err(history::REDO_NAME_TAKEN.to_string()));
+            assert_eq!(fs::read_to_string(dst.join("x.txt")).unwrap(), "newer");
+            fs::remove_file(dst.join("x.txt")).unwrap();
+            assert!(redo_it().contains("移動"));
+            assert_eq!(fs::read_to_string(dst.join("x.txt")).unwrap(), "moved");
         });
     }
 

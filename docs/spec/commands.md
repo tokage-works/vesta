@@ -35,6 +35,7 @@ menu.xml、tool.xml、status.xml、keyboard-form.xml、keyboard-folder.xml の `
 | コマンド | 動作 |
 |---|---|
 | `Current.Undo` | 直前のファイル操作を元に戻す |
+| `Current.Redo` | 元に戻したファイル操作をやり直す（fileops.md「やり直す」。Vesta だけ） |
 | `Current.Cut` | 切り取り |
 | `Current.Copy` | コピー |
 | `Current.Paste` | 貼り付け |
@@ -111,6 +112,8 @@ X は、対象のタブの組。`Current`（current）、`All`（すべて）、
 | `Current.ToLeft` | current のタブを1つ左へ動かす |
 | `Current.ToRight` | 1つ右へ動かす |
 | `Current.Lock(toggle)` | ロック（ロック中のタブは、移動のたびに新しいタブを開く） |
+| `Tab.Undo` | タブの表示（並び、表示中のタブ、開いたり閉じたりしたタブ）を前の形に戻す（tabs.md「タブの表示を元に戻す」。Vesta だけ） |
+| `Tab.Redo` | `Tab.Undo` で戻したタブの表示をやり直す（Vesta だけ） |
 
 ## オプション
 

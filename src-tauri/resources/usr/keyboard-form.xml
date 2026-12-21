@@ -47,6 +47,8 @@
   <bind modifier="C"   key="pageup"   command="Tab.Prev"/>
   <bind modifier="CS"  key="pageup"   command="Current.ToLeft"/>
   <bind modifier="CS"  key="pagedown" command="Current.ToRight"/>
+  <bind modifier="CA"  key="Z" command="Tab.Undo"/>
+  <bind modifier="CA"  key="Y" command="Tab.Redo"/>
 
   <!-- Ctrl+数字：そのタブの表示を切り替える。Alt+数字：そのタブをカレントにする -->
   <bind modifier="C" key="1" command="Tab[1].Show(toggle)"/>
@@ -70,4 +72,5 @@
 
   <!-- そのほか -->
   <bind modifier="C"   key="Z" command="Current.Undo"/>
+  <bind modifier="C"   key="Y" command="Current.Redo"/>
 </keyboard>

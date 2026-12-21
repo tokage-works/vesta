@@ -12,6 +12,7 @@ import { reloadPane } from "./loading";
 import { openExternal } from "./navigation";
 import { flushState, restoreSession, saveSessionSoon, sessionRestored } from "./session";
 import { getState, setState, useStore } from "./store";
+import { noteTabsChanged, startTabHistory } from "./tabHistory";
 import { paneLocation, syncWatches } from "./watching";
 
 /** Opens folders named on a command line, one after another; a file is shown selected in its folder. */
@@ -54,6 +55,8 @@ export async function startApp() {
   await step("argument events", () => listen<string[]>("open-paths", (ev) => void openPaths(ev.payload)));
   if (!restored && !getState().tabs.tabs.length) await step("home", () => openExternal("HOME"));
   await step("window events", watchWindow);
+  // What startup opened is where Tab.Undo stops.
+  startTabHistory();
 }
 
 /**
@@ -107,6 +110,7 @@ export function subscribe(): () => void {
     prevPanes = s.panes;
     prevMru = s.mru;
     if (s.tabs !== before.tabs) {
+      noteTabsChanged(before.tabs, s.tabs);
       // A hidden pane is not watched, so its list may be old: read it again when it is shown.
       for (const id of T.newlyShown(before.tabs, s.tabs)) void reloadPane(id);
       // Other panes on screen: the sizes the user dragged no longer fit, arrange evenly again.

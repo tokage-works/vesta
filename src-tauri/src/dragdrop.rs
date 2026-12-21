@@ -5,7 +5,11 @@ use std::sync::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Ole::{DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE};
 use windows::Win32::UI::Shell::{DefSubclassProc, SHDoDragDrop};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+use windows::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, KillTimer, PostMessageW, SetTimer,
+    WM_APP, WM_TIMER,
+};
+use windows::core::w;
 
 use crate::com;
 use crate::dataobject;
@@ -47,6 +51,29 @@ fn drag_blocking(hwnd: HWND, locations: &[String]) -> Result<String, String> {
 const SUBCLASS_ID: usize = 0x4156_4444; // "AVDD"
 const WM_APP_DRAG: u32 = WM_APP + 0x41;
 
+// The taskbar brings a window to the front when a drag rests on its button, but only if it may
+// set the foreground window. During a drag that started in Vesta the input goes to Vesta, so the
+// taskbar may not, and the button only flashes. Vesta hands it the right while the drag lasts;
+// each mouse input takes it away again, so it is handed over every `ALLOW_EVERY_MS`
+// (docs/spec/fileops.md「ドラッグ＆ドロップ」).
+const DRAG_TIMER_ID: usize = 0x4156_4454; // "AVDT"
+const ALLOW_EVERY_MS: u32 = 200;
+
+/// Lets the taskbar's process (any process when there is no taskbar) set the foreground window.
+fn allow_taskbar_foreground() {
+    let pid = unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }
+        .ok()
+        .map(|tray| {
+            let mut pid = 0u32;
+            unsafe { GetWindowThreadProcessId(tray, Some(&mut pid)) };
+            pid
+        })
+        .filter(|&pid| pid != 0)
+        .unwrap_or(ASFW_ANY);
+    // Fails when Vesta itself may not set it (not in front): nothing to hand over then.
+    let _ = unsafe { AllowSetForegroundWindow(pid) };
+}
+
 type Reply = tokio::sync::oneshot::Sender<Result<String, String>>;
 
 static PENDING: Mutex<Option<(Vec<String>, Reply)>> = Mutex::new(None);
@@ -67,8 +94,17 @@ unsafe extern "system" fn subclass_proc(
     if msg == WM_APP_DRAG {
         let pending = com::lock(&PENDING).take();
         if let Some((locations, reply)) = pending {
-            let _ = reply.send(drag_blocking(hwnd, &locations));
+            allow_taskbar_foreground();
+            // The drag loop dispatches messages, so the timer reaches this procedure meanwhile.
+            unsafe { SetTimer(Some(hwnd), DRAG_TIMER_ID, ALLOW_EVERY_MS, None) };
+            let result = drag_blocking(hwnd, &locations);
+            let _ = unsafe { KillTimer(Some(hwnd), DRAG_TIMER_ID) };
+            let _ = reply.send(result);
         }
+        return LRESULT(0);
+    }
+    if msg == WM_TIMER && wparam.0 == DRAG_TIMER_ID {
+        allow_taskbar_foreground();
         return LRESULT(0);
     }
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }

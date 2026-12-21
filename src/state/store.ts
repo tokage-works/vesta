@@ -10,6 +10,7 @@ import { OPEN_GATE, type Gate } from "../model/gate";
 import { modeOf, type Mode } from "../model/mode";
 import type { PopupRequest } from "./popup";
 import type { SortKey } from "../model/sort";
+import { EMPTY_TAB_HISTORY, type TabHistory } from "../model/tabHistory";
 import { EMPTY_TABS, type InsertPosition, type TabsState } from "../model/tabs";
 
 export type ViewMode = "details" | "thumbnail";
@@ -155,6 +156,8 @@ export interface AppState {
   options: Options;
   /** Recently closed folders, newest first (max 10). */
   mru: string[];
+  /** Layouts of the tabs to go back and forth to (Tab.Undo / Tab.Redo). */
+  tabHistory: TabHistory;
   /** Transient status bar message (overrides the pane text until cleared). */
   message: string | null;
   /** Pane widths as fractions, keyed by tab id; reset whenever the layout changes. */
@@ -223,6 +226,7 @@ export const useStore = create<AppState>(() => ({
   panes: {},
   options: DEFAULT_OPTIONS,
   mru: [],
+  tabHistory: EMPTY_TAB_HISTORY,
   message: null,
   paneWidths: null,
   paneRowSplit: null,

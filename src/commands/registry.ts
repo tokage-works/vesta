@@ -20,6 +20,7 @@ import { reloadUiConfig } from "../state/uiConfig";
 import { closeWindow } from "../state/startup";
 import { restartForUpdate } from "../state/update";
 import { startExplorerImport } from "../state/explorer";
+import { revertTabs } from "../state/tabHistory";
 import { canEditDate, editDate } from "../state/textDate";
 
 export interface CommandContext {
@@ -178,6 +179,8 @@ const COMMANDS: Record<string, CommandDef> = {
     },
     enabled: (p) => !!tabAt(p.index),
   },
+  "Tab.Undo": { run: () => revertTabs("undo"), enabled: () => getState().tabHistory.undo.length > 0 },
+  "Tab.Redo": { run: () => revertTabs("redo"), enabled: () => getState().tabHistory.redo.length > 0 },
   "RecycleBin.Empty": fileOp({ run: () => F.emptyRecycleBin() }),
   "System.Exit": { run: () => closeWindow() },
   // Vesta only (docs/spec/update.md): apply the downloaded update and restart.
@@ -185,6 +188,7 @@ const COMMANDS: Record<string, CommandDef> = {
 
   // 編集
   "Current.Undo": fileOp({ run: () => F.undo() }),
+  "Current.Redo": fileOp({ run: () => F.redo() }),
   "Current.Cut": withSelection((id) => F.copyOrCut(id, true)),
   "Current.Copy": withSelection((id) => F.copyOrCut(id, false)),
   "Current.Paste": fileOp(withPane((id) => F.paste(id))),

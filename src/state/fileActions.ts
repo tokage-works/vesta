@@ -202,18 +202,22 @@ export async function saveDropped(paths: string[], dest: string) {
   if (paths.length) await run({ kind: "move", sources: paths, dest });
 }
 
-export async function undo() {
+/** Undoes (`undo`) or redoes (`redo`) a file operation (docs/spec/fileops.md「元に戻す」). */
+async function revert(dir: "undo" | "redo") {
   // A file operation like the others: undoing a big move takes as long as the move did.
   await exclusive(async () => {
     try {
-      const msg = await backend.undo();
-      setMessage(msg ?? "元に戻す操作はありません");
+      const msg = dir === "undo" ? await backend.undo() : await backend.redo();
+      setMessage(msg ?? (dir === "undo" ? "元に戻す操作はありません" : "やり直す操作はありません"));
     } catch (e) {
       setMessage(errorText(e));
     }
     await reloadShown();
   });
 }
+
+export const undo = () => revert("undo");
+export const redo = () => revert("redo");
 
 export async function copyNames(id: string | null, what: "path" | "name" | "base") {
   let locs = selectedLocations(id);

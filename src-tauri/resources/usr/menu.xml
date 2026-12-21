@@ -21,6 +21,7 @@
 
   <menu text="編集(_E)">
     <menu text="元に戻す(_U)"               command="Current.Undo"      image="1"/>
+    <menu text="やり直す(_R)"               command="Current.Redo"/>
     <menu/>
     <menu text="切り取り(_T)"               command="Current.Cut"       image="3"/>
     <menu text="コピー(_C)"                 command="Current.Copy"      image="4"/>
@@ -96,6 +97,9 @@
   </menu>
 
   <menu text="タブ(_T)">
+    <menu text="タブの表示を元に戻す(_U)"   command="Tab.Undo"/>
+    <menu text="タブの表示をやり直す(_Y)"   command="Tab.Redo"/>
+    <menu/>
     <menu text="新しいタブ(_N)"             command="Tab.New"/>
     <menu text="閉じる(_C)"                 command="Current.Close"       image="25"/>
     <menu text="まとめて閉じる(_M)">

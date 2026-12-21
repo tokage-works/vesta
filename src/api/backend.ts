@@ -44,6 +44,7 @@ export const backend = {
   keyState: () => invoke<Modifiers>("key_state"),
   fileOp: (op: FileOp) => invoke<OpResult>("file_op", { op }),
   undo: () => invoke<string | null>("undo"),
+  redo: () => invoke<string | null>("redo"),
   clipboardSetFiles: (paths: string[], cut: boolean) => invoke<void>("clipboard_set_files", { paths, cut }),
   clipboardGetFiles: () => invoke<ClipFiles | null>("clipboard_get_files"),
   clipboardSetText: (text: string) => invoke<void>("clipboard_set_text", { text }),

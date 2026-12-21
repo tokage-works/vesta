@@ -1,8 +1,13 @@
-//! The undo history, and undoing its entries.
+//! The undo and redo histories, and reverting their entries.
 //!
-//! Undoing is in three parts: `plan` decides from what is on disk what to do, `run` does it, and
-//! `settle` decides what to tell the user and what stays in the history. Only `run` touches
-//! anything, so the deciding parts are tested without files.
+//! Reverting an entry (undoing it, or redoing what was undone) does the opposite of what it
+//! records, and what it did is recorded the same way: that is the entry for the other direction.
+//! Undo takes from the undo history and puts the opposite on the redo history; redo the other way
+//! round. So one mechanism does both.
+//!
+//! Reverting is in three parts: `plan` decides from what is on disk what to do, `run` does it,
+//! and `settle` decides what to tell the user, what stays in the history and what goes to the
+//! other one. Only `run` touches anything, so the deciding parts are tested without files.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -10,7 +15,7 @@ use std::sync::Mutex;
 
 use windows::core::PCWSTR;
 
-use super::session::{NO_FLAGS, NO_SINK, run_session};
+use super::session::{Kind, NO_FLAGS, NO_SINK, run_session};
 use super::{recycle, recycle_bin, rename_raw};
 use crate::com::{self, Hwnd, shell_item, wide};
 
@@ -22,67 +27,170 @@ pub(super) enum Entry {
     Rename { current: String, old_name: String },
     /// `(current, original)` path pairs.
     Move { items: Vec<(String, String)> },
-    /// Created items; undo sends them to the Recycle Bin.
+    /// Created items; reverting sends them to the Recycle Bin. `label` names the operation.
     Trash { paths: Vec<String>, label: &'static str },
-    /// `(original path, `$R...` path of the item in the Recycle Bin)`.
-    Restore { items: Vec<(String, String)> },
+    /// `(original path, `$R...` path of the item in the Recycle Bin)`; reverting takes them out.
+    Restore {
+        items: Vec<(String, String)>,
+        label: &'static str,
+    },
 }
 
+/// Which history an entry is taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Direction {
+    Undo,
+    Redo,
+}
+
+impl Direction {
+    fn other(self) -> Self {
+        match self {
+            Self::Undo => Self::Redo,
+            Self::Redo => Self::Undo,
+        }
+    }
+
+    fn done(self, label: &str) -> String {
+        match self {
+            Self::Undo => format!("{label}を元に戻しました"),
+            Self::Redo => format!("{label}をやり直しました"),
+        }
+    }
+
+    fn partly_done(self, label: &str) -> String {
+        match self {
+            Self::Undo => format!("{label}を元に戻しました（戻せなかった項目があります）"),
+            Self::Redo => format!("{label}をやり直しました（やり直せなかった項目があります）"),
+        }
+    }
+
+    fn not_found(self) -> &'static str {
+        match self {
+            Self::Undo => NOT_FOUND,
+            Self::Redo => REDO_NOT_FOUND,
+        }
+    }
+
+    fn name_taken(self) -> &'static str {
+        match self {
+            Self::Undo => NAME_TAKEN,
+            Self::Redo => REDO_NAME_TAKEN,
+        }
+    }
+}
+
+static UNDO: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
+static REDO: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
+
+fn stack(dir: Direction) -> &'static Mutex<VecDeque<Entry>> {
+    match dir {
+        Direction::Undo => &UNDO,
+        Direction::Redo => &REDO,
+    }
+}
+
+/// The undo history.
+#[cfg(test)]
 pub(super) fn history() -> &'static Mutex<VecDeque<Entry>> {
-    static H: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
-    &H
+    &UNDO
 }
 
-pub(super) fn record(entry: Entry) {
-    let mut h = com::lock(history());
+/// The redo history.
+#[cfg(test)]
+pub(super) fn redo_history() -> &'static Mutex<VecDeque<Entry>> {
+    &REDO
+}
+
+fn push(dir: Direction, entry: Entry) {
+    let mut h = com::lock(stack(dir));
     h.push_back(entry);
     while h.len() > HISTORY_MAX {
         h.pop_front();
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// undo
+/// Records a new operation for undo.
+pub(super) fn record(entry: Entry) {
+    push(Direction::Undo, entry);
+}
 
+/// A new operation was done: what was undone before can no longer be redone on top of it.
+pub(super) fn forget_redo() {
+    com::lock(&REDO).clear();
+}
+
+// ---------------------------------------------------------------------------------------------
+// undo and redo
+
+/// Undoes the newest entry of the undo history. `None` when it is empty.
 pub(crate) fn undo_sync(owner: Hwnd, silent: bool) -> Result<Option<String>, String> {
-    let entry = com::lock(history()).pop_back();
+    revert_sync(Direction::Undo, owner, silent)
+}
+
+/// Redoes the newest entry of the redo history (the last thing undone). `None` when it is empty.
+pub(crate) fn redo_sync(owner: Hwnd, silent: bool) -> Result<Option<String>, String> {
+    revert_sync(Direction::Redo, owner, silent)
+}
+
+fn revert_sync(dir: Direction, owner: Hwnd, silent: bool) -> Result<Option<String>, String> {
+    let entry = com::lock(stack(dir)).pop_back();
     let Some(entry) = entry else { return Ok(None) };
-    let (result, left) = undo_entry(entry, owner, silent);
-    // What could not be undone but is still there goes back, so the next undo tries it again
+    let Reverted {
+        message,
+        left,
+        opposite,
+    } = revert(entry, dir, owner, silent);
+    // What could not be reverted but is still there goes back, so the next try takes it again
     // instead of silently moving on to the operation before it.
     if let Some(left) = left {
-        record(left);
+        push(dir, left);
     }
-    result.map(Some)
+    if let Some(opposite) = opposite {
+        push(dir.other(), opposite);
+    }
+    message.map(Some)
 }
 
 pub(super) const NOT_FOUND: &str = "元に戻す対象の項目が見つかりません";
 pub(super) const NAME_TAKEN: &str = "元の場所に同じ名前の項目があるため、戻せません";
+pub(super) const REDO_NOT_FOUND: &str = "やり直す対象の項目が見つかりません";
+pub(super) const REDO_NAME_TAKEN: &str = "行き先に同じ名前の項目があるため、やり直せません";
 
 pub(super) fn exists(path: &str) -> bool {
     Path::new(path).exists()
 }
 
-/// What undoing gives: the message for the user (or the error), and the part of the entry that
-/// was not undone and still can be.
-type Undone = (Result<String, String>, Option<Entry>);
+/// What reverting an entry gives.
+#[derive(Debug, PartialEq)]
+struct Reverted {
+    /// The message for the user, or the error.
+    message: Result<String, String>,
+    /// The part of the entry that was not reverted and still can be (stays in its history).
+    left: Option<Entry>,
+    /// What was done, as an entry of the other history.
+    opposite: Option<Entry>,
+}
 
-/// Undoes `entry`.
-fn undo_entry(entry: Entry, owner: Hwnd, silent: bool) -> Undone {
-    match plan(entry, exists) {
-        Plan::Refuse { error, keep } => (Err(error.into()), keep),
+fn revert(entry: Entry, dir: Direction, owner: Hwnd, silent: bool) -> Reverted {
+    match plan(entry, dir, exists) {
+        Plan::Refuse { error, keep } => Reverted {
+            message: Err(error.into()),
+            left: keep,
+            opposite: None,
+        },
         Plan::Run(step) => {
             let done = run(&step, owner, silent);
-            settle(step, done, exists)
+            settle(step, dir, done, exists)
         }
-        Plan::Restore(items) => {
+        Plan::Restore { items, label } => {
             let results = recycle_bin::restore(&items, owner, silent);
-            settle_restore(items, results, exists)
+            settle_restore(items, label, dir, results, exists)
         }
     }
 }
 
-/// What undoing an entry comes to, given what is on disk now.
+/// What reverting an entry comes to, given what is on disk now.
 #[derive(Debug, PartialEq)]
 enum Plan {
     /// Nothing can be done: the error to report, and what stays in the history.
@@ -90,10 +198,13 @@ enum Plan {
     /// One file operation.
     Run(Step),
     /// Items to take out of the Recycle Bin, each with its own result.
-    Restore(Vec<(String, String)>),
+    Restore {
+        items: Vec<(String, String)>,
+        label: &'static str,
+    },
 }
 
-/// One file operation that undoes an entry.
+/// One file operation that reverts an entry.
 #[derive(Debug, Clone, PartialEq)]
 enum Step {
     Rename {
@@ -112,12 +223,12 @@ enum Step {
     },
 }
 
-fn plan(entry: Entry, exists: impl Fn(&str) -> bool) -> Plan {
+fn plan(entry: Entry, dir: Direction, exists: impl Fn(&str) -> bool) -> Plan {
     match entry {
         Entry::Rename { current, old_name } => {
             if !exists(&current) {
                 return Plan::Refuse {
-                    error: NOT_FOUND,
+                    error: dir.not_found(),
                     keep: None,
                 };
             }
@@ -128,7 +239,11 @@ fn plan(entry: Entry, exists: impl Fn(&str) -> bool) -> Plan {
             let present: Vec<(String, String)> = items.into_iter().filter(|(c, _)| exists(c)).collect();
             let (blocked, free): (Vec<_>, Vec<_>) = present.into_iter().partition(|(_, o)| exists(o));
             if free.is_empty() {
-                let error = if blocked.is_empty() { NOT_FOUND } else { NAME_TAKEN };
+                let error = if blocked.is_empty() {
+                    dir.not_found()
+                } else {
+                    dir.name_taken()
+                };
                 let keep = (!blocked.is_empty()).then_some(Entry::Move { items: blocked });
                 return Plan::Refuse { error, keep };
             }
@@ -138,22 +253,24 @@ fn plan(entry: Entry, exists: impl Fn(&str) -> bool) -> Plan {
             let existing: Vec<String> = paths.into_iter().filter(|p| exists(p)).collect();
             if existing.is_empty() {
                 return Plan::Refuse {
-                    error: NOT_FOUND,
+                    error: dir.not_found(),
                     keep: None,
                 };
             }
             Plan::Run(Step::Trash { paths: existing, label })
         }
         // Whether an item can go back is looked at when it is its turn (`recycle_bin::restore`).
-        Entry::Restore { items } => Plan::Restore(items),
+        Entry::Restore { items, label } => Plan::Restore { items, label },
     }
 }
 
-fn run(step: &Step, owner: Hwnd, silent: bool) -> Result<(), String> {
+/// Runs `step`. Returns the `(original path, `$R...` path)` of the items it sent to the Recycle
+/// Bin (only a `Trash` step sends any).
+fn run(step: &Step, owner: Hwnd, silent: bool) -> Result<Vec<(String, String)>, String> {
     match step {
-        Step::Rename { current, old_name } => {
-            rename_raw(current, old_name, owner, silent).and_then(|out| out.require_some())
-        }
+        Step::Rename { current, old_name } => rename_raw(current, old_name, owner, silent)
+            .and_then(|out| out.require_some())
+            .map(|()| Vec::new()),
         Step::Move { free, .. } => run_session(owner, NO_FLAGS, silent, |op| unsafe {
             for (current, original) in free {
                 let o = Path::new(original);
@@ -167,66 +284,119 @@ fn run(step: &Step, owner: Hwnd, silent: bool) -> Result<(), String> {
             }
             Ok(())
         })
-        .and_then(|out| out.require_some()),
-        Step::Trash { paths, .. } => recycle(paths, owner, silent).and_then(|out| out.require_some()),
+        .and_then(|out| out.require_some())
+        .map(|()| Vec::new()),
+        Step::Trash { paths, .. } => {
+            let out = recycle(paths, owner, silent)?;
+            out.require_some()?;
+            Ok(out
+                .ok_events(Kind::Delete)
+                .filter_map(|e| e.created.clone().map(|c| (e.source.clone(), c)))
+                .collect())
+        }
     }
 }
 
-/// After `step` ran with the result `done`: the message, and what is left to undo.
-fn settle(step: Step, done: Result<(), String>, exists: impl Fn(&str) -> bool) -> Undone {
+/// After `step` ran with the result `done`: the message, what is left to revert, and what was
+/// done (for the other history).
+fn settle(
+    step: Step,
+    dir: Direction,
+    done: Result<Vec<(String, String)>, String>,
+    exists: impl Fn(&str) -> bool,
+) -> Reverted {
     match step {
         Step::Rename { current, old_name } => {
-            // (Not just "still there": after undoing a change of case, `current` still matches.)
+            let path = Path::new(&current);
+            let renamed = path.with_file_name(&old_name).to_string_lossy().into_owned();
+            let opposite = match (&done, path.file_name()) {
+                (Ok(_), Some(name)) if exists(&renamed) => Some(Entry::Rename {
+                    current: renamed,
+                    old_name: name.to_string_lossy().into_owned(),
+                }),
+                _ => None,
+            };
+            // (Not just "still there": after reverting a change of case, `current` still matches.)
             let left = (done.is_err() && exists(&current)).then_some(Entry::Rename { current, old_name });
-            (done.map(|()| "名前の変更を元に戻しました".into()), left)
+            Reverted {
+                message: done.map(|_| dir.done("名前の変更")),
+                left,
+                opposite,
+            }
         }
         Step::Move { free, blocked } => {
+            // Moved: gone from where it was, and at the place it went back to.
+            let moved: Vec<(String, String)> = free
+                .iter()
+                .filter(|(c, o)| !exists(c) && exists(o))
+                .map(|(c, o)| (o.clone(), c.clone()))
+                .collect();
             let left: Vec<_> = free.into_iter().chain(blocked).filter(|(c, _)| exists(c)).collect();
-            let done = match done {
-                Ok(()) if left.is_empty() => Ok("移動を元に戻しました".into()),
-                Ok(()) => Ok("移動を元に戻しました（戻せなかった項目があります）".into()),
+            let message = match done {
+                Ok(_) if left.is_empty() => Ok(dir.done("移動")),
+                Ok(_) => Ok(dir.partly_done("移動")),
                 Err(e) => Err(e),
             };
-            (done, (!left.is_empty()).then_some(Entry::Move { items: left }))
+            Reverted {
+                message,
+                left: (!left.is_empty()).then_some(Entry::Move { items: left }),
+                opposite: (!moved.is_empty()).then_some(Entry::Move { items: moved }),
+            }
         }
         Step::Trash { paths, label } => {
+            let recycled: Vec<(String, String)> = match &done {
+                Ok(recycled) => recycled.iter().filter(|(o, _)| !exists(o)).cloned().collect(),
+                Err(_) => Vec::new(),
+            };
             let left: Vec<String> = paths.into_iter().filter(|p| exists(p)).collect();
-            (
-                done.map(|()| format!("{label}を元に戻しました")),
-                (!left.is_empty()).then_some(Entry::Trash { paths: left, label }),
-            )
-        }
-    }
-}
-
-/// After restoring `items` with `results` (one for each, in order): the message, and what is
-/// left to undo (the items that failed and are still in the Recycle Bin).
-fn settle_restore(
-    items: Vec<(String, String)>,
-    results: Vec<Result<(), String>>,
-    exists: impl Fn(&str) -> bool,
-) -> Undone {
-    let mut errors = Vec::new();
-    let mut left = Vec::new();
-    for ((original, bin_path), result) in items.into_iter().zip(results) {
-        if let Err(e) = result {
-            errors.push(format!("{original}: {e}"));
-            if exists(&bin_path) {
-                left.push((original, bin_path));
+            Reverted {
+                message: done.map(|_| dir.done(label)),
+                left: (!left.is_empty()).then_some(Entry::Trash { paths: left, label }),
+                opposite: (!recycled.is_empty()).then_some(Entry::Restore { items: recycled, label }),
             }
         }
     }
-    let done = if errors.is_empty() {
-        Ok("削除を元に戻しました".into())
+}
+
+/// After restoring `items` with `results` (one for each, in order): the message, what is left
+/// to revert (the items that failed and are still in the Recycle Bin), and what was restored.
+fn settle_restore(
+    items: Vec<(String, String)>,
+    label: &'static str,
+    dir: Direction,
+    results: Vec<Result<(), String>>,
+    exists: impl Fn(&str) -> bool,
+) -> Reverted {
+    let mut errors = Vec::new();
+    let mut left = Vec::new();
+    let mut restored = Vec::new();
+    for ((original, bin_path), result) in items.into_iter().zip(results) {
+        match result {
+            Ok(()) => restored.push(original),
+            Err(e) => {
+                errors.push(format!("{original}: {e}"));
+                if exists(&bin_path) {
+                    left.push((original, bin_path));
+                }
+            }
+        }
+    }
+    let message = if errors.is_empty() {
+        Ok(dir.done(label))
     } else {
         Err(errors.join("\n"))
     };
-    (done, (!left.is_empty()).then_some(Entry::Restore { items: left }))
+    Reverted {
+        message,
+        left: (!left.is_empty()).then_some(Entry::Restore { items: left, label }),
+        opposite: (!restored.is_empty()).then_some(Entry::Trash { paths: restored, label }),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use Direction::{Redo, Undo};
 
     fn pair(a: &str, b: &str) -> (String, String) {
         (a.to_string(), b.to_string())
@@ -238,15 +408,22 @@ mod tests {
     }
 
     #[test]
-    fn a_rename_is_undone_only_while_the_item_is_there() {
+    fn a_rename_is_reverted_only_while_the_item_is_there() {
         let entry = Entry::Rename {
             current: r"C:\a\new.txt".into(),
             old_name: "old.txt".into(),
         };
         assert_eq!(
-            plan(entry.clone(), on_disk(&[])),
+            plan(entry.clone(), Undo, on_disk(&[])),
             Plan::Refuse {
                 error: NOT_FOUND,
+                keep: None
+            }
+        );
+        assert_eq!(
+            plan(entry.clone(), Redo, on_disk(&[])),
+            Plan::Refuse {
+                error: REDO_NOT_FOUND,
                 keep: None
             }
         );
@@ -255,19 +432,36 @@ mod tests {
             old_name: "old.txt".into(),
         };
         assert_eq!(
-            plan(entry.clone(), on_disk(&[r"C:\a\new.txt"])),
+            plan(entry.clone(), Undo, on_disk(&[r"C:\a\new.txt"])),
             Plan::Run(step.clone())
         );
 
-        // Done: nothing is left, even when the old path still "exists" (a change of case only).
-        let (message, left) = settle(step.clone(), Ok(()), on_disk(&[r"C:\a\new.txt"]));
-        assert_eq!(message, Ok("名前の変更を元に戻しました".to_string()));
-        assert_eq!(left, None);
+        // Done: nothing is left, and the opposite renames it back again.
+        let r = settle(step.clone(), Undo, Ok(Vec::new()), on_disk(&[r"C:\a\old.txt"]));
+        assert_eq!(r.message, Ok("名前の変更を元に戻しました".to_string()));
+        assert_eq!(r.left, None);
+        assert_eq!(
+            r.opposite,
+            Some(Entry::Rename {
+                current: r"C:\a\old.txt".into(),
+                old_name: "new.txt".into()
+            })
+        );
+        // A change of case only: the old path still "exists", nothing is left.
+        let r = settle(
+            step.clone(),
+            Redo,
+            Ok(Vec::new()),
+            on_disk(&[r"C:\a\new.txt", r"C:\a\old.txt"]),
+        );
+        assert_eq!(r.message, Ok("名前の変更をやり直しました".to_string()));
+        assert_eq!(r.left, None);
         // Failed and still there: stays in the history. Failed and gone: dropped.
-        let (message, left) = settle(step.clone(), Err("denied".into()), on_disk(&[r"C:\a\new.txt"]));
-        assert_eq!(message, Err("denied".to_string()));
-        assert_eq!(left, Some(entry));
-        assert_eq!(settle(step, Err("denied".into()), on_disk(&[])).1, None);
+        let r = settle(step.clone(), Undo, Err("denied".into()), on_disk(&[r"C:\a\new.txt"]));
+        assert_eq!(r.message, Err("denied".to_string()));
+        assert_eq!(r.left, Some(entry));
+        assert_eq!(r.opposite, None);
+        assert_eq!(settle(step, Undo, Err("denied".into()), on_disk(&[])).left, None);
     }
 
     #[test]
@@ -281,7 +475,7 @@ mod tests {
 
         // Everything is gone from where it was moved to.
         assert_eq!(
-            plan(entry.clone(), on_disk(&[])),
+            plan(entry.clone(), Undo, on_disk(&[])),
             Plan::Refuse {
                 error: NOT_FOUND,
                 keep: None
@@ -290,9 +484,16 @@ mod tests {
         // Every item still there has something at its original place: kept for another try.
         let all_blocked = [a.0.as_str(), a.1.as_str()];
         assert_eq!(
-            plan(entry.clone(), on_disk(&all_blocked)),
+            plan(entry.clone(), Undo, on_disk(&all_blocked)),
             Plan::Refuse {
                 error: NAME_TAKEN,
+                keep: Some(Entry::Move { items: vec![a.clone()] })
+            }
+        );
+        assert_eq!(
+            plan(entry.clone(), Redo, on_disk(&all_blocked)),
+            Plan::Refuse {
+                error: REDO_NAME_TAKEN,
                 keep: Some(Entry::Move { items: vec![a.clone()] })
             }
         );
@@ -302,30 +503,49 @@ mod tests {
             free: vec![a.clone()],
             blocked: vec![b.clone()],
         };
-        assert_eq!(plan(entry.clone(), on_disk(&before)), Plan::Run(step.clone()));
+        assert_eq!(plan(entry.clone(), Undo, on_disk(&before)), Plan::Run(step.clone()));
 
         // `a` went back, `b` is still at the destination.
         let after = [a.1.as_str(), b.0.as_str(), b.1.as_str()];
-        let (message, left) = settle(step.clone(), Ok(()), on_disk(&after));
+        let r = settle(step.clone(), Undo, Ok(Vec::new()), on_disk(&after));
         assert_eq!(
-            message,
+            r.message,
             Ok("移動を元に戻しました（戻せなかった項目があります）".to_string())
         );
-        assert_eq!(left, Some(Entry::Move { items: vec![b.clone()] }));
+        assert_eq!(r.left, Some(Entry::Move { items: vec![b.clone()] }));
+        // Redoing moves `a` to where it was moved to the first time.
+        assert_eq!(
+            r.opposite,
+            Some(Entry::Move {
+                items: vec![(a.1.clone(), a.0.clone())]
+            })
+        );
 
         // Nothing was blocked and all went back.
         let all = Step::Move {
             free: vec![a.clone(), b.clone()],
             blocked: Vec::new(),
         };
-        let (message, left) = settle(all.clone(), Ok(()), on_disk(&[a.1.as_str(), b.1.as_str()]));
-        assert_eq!(message, Ok("移動を元に戻しました".to_string()));
-        assert_eq!(left, None);
+        let r = settle(
+            all.clone(),
+            Redo,
+            Ok(Vec::new()),
+            on_disk(&[a.1.as_str(), b.1.as_str()]),
+        );
+        assert_eq!(r.message, Ok("移動をやり直しました".to_string()));
+        assert_eq!(r.left, None);
 
         // The operation failed: the error, and whatever is still at the destination stays.
-        let (message, left) = settle(all, Err("denied".into()), on_disk(&[a.0.as_str(), b.1.as_str()]));
-        assert_eq!(message, Err("denied".to_string()));
-        assert_eq!(left, Some(Entry::Move { items: vec![a] }));
+        let r = settle(all, Undo, Err("denied".into()), on_disk(&[a.0.as_str(), b.1.as_str()]));
+        assert_eq!(r.message, Err("denied".to_string()));
+        assert_eq!(r.left, Some(Entry::Move { items: vec![a] }));
+        // `b` went back before the failure: it can be redone.
+        assert_eq!(
+            r.opposite,
+            Some(Entry::Move {
+                items: vec![(b.1.clone(), b.0.clone())]
+            })
+        );
     }
 
     #[test]
@@ -335,7 +555,7 @@ mod tests {
             paths, label: "コピー"
         };
         assert_eq!(
-            plan(entry.clone(), on_disk(&[])),
+            plan(entry.clone(), Undo, on_disk(&[])),
             Plan::Refuse {
                 error: NOT_FOUND,
                 keep: None
@@ -345,21 +565,36 @@ mod tests {
             paths: vec![r"C:\a\copy.txt".to_string()],
             label: "コピー",
         };
-        assert_eq!(plan(entry, on_disk(&[r"C:\a\copy.txt"])), Plan::Run(step.clone()));
+        assert_eq!(plan(entry, Undo, on_disk(&[r"C:\a\copy.txt"])), Plan::Run(step.clone()));
 
-        let (message, left) = settle(step.clone(), Ok(()), on_disk(&[]));
-        assert_eq!(message, Ok("コピーを元に戻しました".to_string()));
-        assert_eq!(left, None);
-        // Cancelled or failed: what is still there can be tried again.
-        let (message, left) = settle(step, Err("操作が中止されました".into()), on_disk(&[r"C:\a\copy.txt"]));
-        assert_eq!(message, Err("操作が中止されました".to_string()));
+        let bin = pair(r"C:\a\copy.txt", r"C:\$Recycle.Bin\S-1\$RX.txt");
+        let r = settle(step.clone(), Undo, Ok(vec![bin.clone()]), on_disk(&[]));
+        assert_eq!(r.message, Ok("コピーを元に戻しました".to_string()));
+        assert_eq!(r.left, None);
+        // Redoing takes the copy back out of the Recycle Bin.
         assert_eq!(
-            left,
+            r.opposite,
+            Some(Entry::Restore {
+                items: vec![bin],
+                label: "コピー"
+            })
+        );
+        // Cancelled or failed: what is still there can be tried again.
+        let r = settle(
+            step,
+            Undo,
+            Err("操作が中止されました".into()),
+            on_disk(&[r"C:\a\copy.txt"]),
+        );
+        assert_eq!(r.message, Err("操作が中止されました".to_string()));
+        assert_eq!(
+            r.left,
             Some(Entry::Trash {
                 paths: vec![r"C:\a\copy.txt".to_string()],
                 label: "コピー"
             })
         );
+        assert_eq!(r.opposite, None);
     }
 
     #[test]
@@ -370,18 +605,48 @@ mod tests {
         let items = vec![a.clone(), b.clone(), c.clone()];
         // The plan leaves every item in: each is looked at when it is restored.
         assert_eq!(
-            plan(Entry::Restore { items: items.clone() }, on_disk(&[])),
-            Plan::Restore(items.clone())
+            plan(
+                Entry::Restore {
+                    items: items.clone(),
+                    label: "削除"
+                },
+                Undo,
+                on_disk(&[])
+            ),
+            Plan::Restore {
+                items: items.clone(),
+                label: "削除"
+            }
         );
 
-        let (message, left) = settle_restore(items.clone(), vec![Ok(()), Ok(()), Ok(())], on_disk(&[]));
-        assert_eq!(message, Ok("削除を元に戻しました".to_string()));
-        assert_eq!(left, None);
+        let r = settle_restore(items.clone(), "削除", Undo, vec![Ok(()), Ok(()), Ok(())], on_disk(&[]));
+        assert_eq!(r.message, Ok("削除を元に戻しました".to_string()));
+        assert_eq!(r.left, None);
+        assert_eq!(
+            r.opposite,
+            Some(Entry::Trash {
+                paths: vec![a.0.clone(), b.0.clone(), c.0.clone()],
+                label: "削除"
+            })
+        );
 
         // `b` is blocked and still in the bin; `c` failed and is no longer there.
         let results = vec![Ok(()), Err(NAME_TAKEN.to_string()), Err("gone".to_string())];
-        let (message, left) = settle_restore(items, results, on_disk(&[b.1.as_str()]));
-        assert_eq!(message, Err(format!("{}: {NAME_TAKEN}\n{}: gone", b.0, c.0)));
-        assert_eq!(left, Some(Entry::Restore { items: vec![b] }));
+        let r = settle_restore(items, "コピー", Redo, results, on_disk(&[b.1.as_str()]));
+        assert_eq!(r.message, Err(format!("{}: {NAME_TAKEN}\n{}: gone", b.0, c.0)));
+        assert_eq!(
+            r.left,
+            Some(Entry::Restore {
+                items: vec![b],
+                label: "コピー"
+            })
+        );
+        assert_eq!(
+            r.opposite,
+            Some(Entry::Trash {
+                paths: vec![a.0],
+                label: "コピー"
+            })
+        );
     }
 }

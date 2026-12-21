@@ -50,8 +50,11 @@ import type { Entry, FolderInfo } from "../api/types";
 import { useConfig } from "../config/store";
 import type { MenuItem } from "../config/types";
 import { OPEN_GATE } from "../model/gate";
+import { EMPTY_TAB_HISTORY } from "../model/tabHistory";
 import type { Tab } from "../model/tabs";
+import { subscribe } from "../state/startup";
 import { DEFAULT_OPTIONS, emptyPane, getState, modeIn, setState, type PaneState } from "../state/store";
+import { startTabHistory } from "../state/tabHistory";
 import { dispatch } from "./dispatch";
 import { keyDown, keyUp, pointerDown, windowBlur, type KeyInput } from "./keys";
 
@@ -691,5 +694,39 @@ describe("tabs and panes", () => {
     expect(getState().focus).toMatchObject({ paneId: "a", target: "list" });
     dispatch({ type: "address.editing", id: "a", on: false });
     expect(modeIn(getState()).kind).toBe("idle");
+  });
+});
+
+describe("Tab.Undo / Tab.Redo", () => {
+  it("brings back a closed tab with Ctrl+Alt+Z and closes it again with Ctrl+Alt+Y", () => {
+    useConfig.setState({
+      keyForm: [
+        { modifier: "C", key: "W", item: { command: "Current.Close" } },
+        { modifier: "CA", key: "Z", item: { command: "Tab.Undo" } },
+        { modifier: "CA", key: "Y", item: { command: "Tab.Redo" } },
+      ],
+    });
+    setState({ tabHistory: EMPTY_TAB_HISTORY, mru: [] });
+    const stop = subscribe();
+    startTabHistory();
+    try {
+      keyDown(key("w", { ctrlKey: true }));
+      expect(tabIds()).toEqual(["b"]);
+      expect(getState().mru).toEqual(["C:\\a"]);
+
+      expect(keyDown(key("z", { ctrlKey: true, altKey: true }))).toBe(true);
+      expect(tabIds()).toEqual(["a", "b"]);
+      expect(getState().tabs.currentId).toBe("a");
+      expect(getState().panes.a).toBeDefined();
+      expect(getState().mru).toEqual([]);
+      expect(getState().message).toBe("タブの表示を元に戻しました");
+
+      keyDown(key("y", { ctrlKey: true, altKey: true }));
+      expect(tabIds()).toEqual(["b"]);
+      expect(getState().tabHistory.redo).toEqual([]);
+      expect(getState().tabHistory.undo).toHaveLength(1);
+    } finally {
+      stop();
+    }
   });
 });

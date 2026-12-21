@@ -9,17 +9,26 @@ import { setMessage } from "./message";
 import { openExternal } from "./navigation";
 import { getState, setState, updatePane, type PaneState } from "./store";
 
+/**
+ * The panes without those of the `closed` tabs. The view settings of their folders are kept for
+ * the next time, and their loading is forgotten.
+ */
+export function withoutPanes(panes: Record<string, PaneState>, closed: T.Tab[]): Record<string, PaneState> {
+  const left = { ...panes };
+  for (const t of closed) {
+    const p = left[t.id];
+    if (p?.folder) rememberView(p.folder.location, p.view);
+    delete left[t.id];
+    forgetPane(t.id);
+  }
+  return left;
+}
+
 export function closeTabs(ids: string[]) {
   const st = getState();
   const { state, closed } = T.closeTabs(st.tabs, ids, st.options.LockClose);
   if (!closed.length) return;
-  const panes = { ...st.panes };
-  for (const t of closed) {
-    const p = panes[t.id];
-    if (p?.folder) rememberView(p.folder.location, p.view);
-    delete panes[t.id];
-    forgetPane(t.id);
-  }
+  const panes = withoutPanes(st.panes, closed);
   setState((s) => ({
     tabs: state,
     panes,
