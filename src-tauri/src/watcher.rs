@@ -1,40 +1,53 @@
 //! Watches the folders of shown panes and emits `folder-changed` { location }: 200ms after the
-//! last change, or at the latest 1.5s after the first one (a folder that keeps changing, such as
-//! a download in progress, still refreshes).
+//! last change, and once a second for a folder that keeps changing (a download in progress).
+//! Nothing is emitted while the window is minimized; what changed meanwhile is, once, when it is
+//! back. Spec: docs/spec/listing.md「一覧の更新」
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 
 use crate::com::lock;
 use crate::path;
 
 const QUIET: Duration = Duration::from_millis(200);
-const MAX_WAIT: Duration = Duration::from_millis(1500);
+const EVERY: Duration = Duration::from_secs(1);
 
 /// Collects change notifications per location and reports those that have been quiet long
-/// enough, or that have been waiting since their first change for `max_wait`.
+/// enough, or that have been waiting since their first change for `every`; the same location
+/// never more often than `every`.
 #[derive(Debug)]
 pub struct Debouncer {
     quiet: Duration,
-    max_wait: Duration,
+    every: Duration,
     /// Per location: (first pending event, last event).
     pending: HashMap<String, (Instant, Instant)>,
+    /// When each location was last reported (kept for `every`).
+    reported: HashMap<String, Instant>,
+    /// While paused, changes are collected but nothing is due.
+    paused: bool,
 }
 
 impl Debouncer {
-    pub fn new(quiet: Duration, max_wait: Duration) -> Self {
+    pub fn new(quiet: Duration, every: Duration) -> Self {
         Self {
             quiet,
-            max_wait,
+            every,
             pending: HashMap::new(),
+            reported: HashMap::new(),
+            paused: false,
         }
+    }
+
+    pub fn pause(&mut self, paused: bool) {
+        self.paused = paused;
     }
 
     pub fn touch(&mut self, location: &str, now: Instant) {
@@ -44,31 +57,52 @@ impl Debouncer {
             .or_insert((now, now));
     }
 
-    fn due_at(&self, first: Instant, last: Instant) -> Instant {
-        (last + self.quiet).min(first + self.max_wait)
+    fn due_at(&self, location: &str, first: Instant, last: Instant) -> Instant {
+        let settled = (last + self.quiet).min(first + self.every);
+        match self.reported.get(location) {
+            Some(&at) => settled.max(at + self.every),
+            None => settled,
+        }
     }
 
     /// Removes and returns the locations that are due.
     pub fn take_due(&mut self, now: Instant) -> Vec<String> {
+        if self.paused {
+            return Vec::new();
+        }
         let due: Vec<String> = self
             .pending
             .iter()
-            .filter(|&(_, &(first, last))| now >= self.due_at(first, last))
+            .filter(|&(k, &(first, last))| now >= self.due_at(k, first, last))
             .map(|(k, _)| k.clone())
             .collect();
+        self.reported.retain(|_, at| now < *at + self.every);
         for k in &due {
             self.pending.remove(k);
+            self.reported.insert(k.clone(), now);
         }
         due
     }
 
-    /// Time until the next location becomes due (`None` when nothing is pending).
+    /// Time until the next location becomes due (`None` when nothing is pending, or paused).
     pub fn next_wait(&self, now: Instant) -> Option<Duration> {
+        if self.paused {
+            return None;
+        }
         self.pending
-            .values()
-            .map(|&(first, last)| self.due_at(first, last).saturating_duration_since(now))
+            .iter()
+            .map(|(k, &(first, last))| self.due_at(k, first, last).saturating_duration_since(now))
             .min()
     }
+}
+
+/// What the debounce thread is told.
+#[derive(Debug, PartialEq)]
+enum Note {
+    /// The folder at this location changed, went away or came back.
+    Changed(String),
+    /// The window was minimized (true) or is back (false).
+    Minimized(bool),
 }
 
 #[derive(Clone)]
@@ -251,26 +285,29 @@ impl Requests {
 }
 
 pub struct Watcher {
+    notes: mpsc::Sender<Note>,
     shared: Arc<Shared>,
     requests: Requests,
 }
 
 impl Watcher {
     pub fn new(app: AppHandle) -> Self {
-        let (tx, rx) = mpsc::channel::<String>();
+        let (tx, rx) = mpsc::channel::<Note>();
         let shared = Self::shared(tx.clone());
+        let notes = tx.clone();
 
         std::thread::Builder::new()
             .name("folder-watch-debounce".into())
             .spawn(move || {
-                let mut deb = Debouncer::new(QUIET, MAX_WAIT);
+                let mut deb = Debouncer::new(QUIET, EVERY);
                 loop {
                     let msg = match deb.next_wait(Instant::now()) {
                         Some(d) => rx.recv_timeout(d),
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
                     match msg {
-                        Ok(loc) => deb.touch(&loc, Instant::now()),
+                        Ok(Note::Changed(loc)) => deb.touch(&loc, Instant::now()),
+                        Ok(Note::Minimized(yes)) => deb.pause(yes),
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
@@ -288,7 +325,7 @@ impl Watcher {
                 loop {
                     std::thread::sleep(ALIVE_EVERY);
                     for loc in alive.check_alive() {
-                        if tx.send(loc).is_err() {
+                        if tx.send(Note::Changed(loc)).is_err() {
                             return;
                         }
                     }
@@ -297,13 +334,14 @@ impl Watcher {
             .expect("failed to spawn watcher thread");
 
         Self {
+            notes,
             shared,
             requests: Requests::default(),
         }
     }
 
     /// The watcher sending the location of every change to `tx`.
-    fn shared(tx: mpsc::Sender<String>) -> Arc<Shared> {
+    fn shared(tx: mpsc::Sender<Note>) -> Arc<Shared> {
         let shared = Arc::new(Shared {
             watcher: Mutex::new(None),
             lists: Mutex::default(),
@@ -316,7 +354,7 @@ impl Watcher {
             let lists = shared.lists();
             for p in &ev.paths {
                 if let Some(w) = match_location(&lists.watched, p) {
-                    let _ = tx.send(w.location.clone());
+                    let _ = tx.send(Note::Changed(w.location.clone()));
                 }
             }
         };
@@ -346,6 +384,24 @@ impl Watcher {
     }
 }
 
+/// Holds the changes back while `window` is minimized: nobody sees the lists then.
+pub fn follow_window(window: &WebviewWindow) {
+    let notes = window.state::<Watcher>().notes.clone();
+    let asked = window.clone();
+    let was = AtomicBool::new(false);
+    window.on_window_event(move |event| {
+        // Minimizing and restoring are size changes. The focus is a second chance to notice that
+        // the window is back: lists that stay old would be worse than one reload too many.
+        if !matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true)) {
+            return;
+        }
+        let minimized = asked.is_minimized().unwrap_or(false);
+        if was.swap(minimized, Ordering::SeqCst) != minimized {
+            let _ = notes.send(Note::Minimized(minimized));
+        }
+    });
+}
+
 /// Sets the folders to watch (the `watch_folders` command): notes the request, then applies it
 /// off the async runtime and returns when it is in effect.
 pub async fn watch(app: AppHandle, locations: Vec<String>, fresh: bool) -> Result<(), String> {
@@ -361,7 +417,7 @@ mod tests {
     fn debounce_waits_for_quiet() {
         let t0 = Instant::now();
         let ms = Duration::from_millis;
-        let mut d = Debouncer::new(ms(200), ms(1500));
+        let mut d = Debouncer::new(ms(200), ms(1000));
         assert_eq!(d.next_wait(t0), None);
         d.touch("a", t0);
         assert_eq!(d.next_wait(t0 + ms(50)), Some(ms(150)));
@@ -376,29 +432,89 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_keeps_changing_is_reported_once_a_second() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        // However the changes are spaced: closer than `quiet`, or just wider (each one settles).
+        for gap in [100, 250, 300, 700] {
+            let mut d = Debouncer::new(ms(200), ms(1000));
+            let mut at = Vec::new();
+            for t in (0..10_000).step_by(10) {
+                if t % gap == 0 {
+                    d.touch("a", t0 + ms(t));
+                }
+                if !d.take_due(t0 + ms(t)).is_empty() {
+                    at.push(t);
+                }
+            }
+            assert!((8..=10).contains(&at.len()), "every {gap}ms: reported at {at:?}");
+            assert!(at.windows(2).all(|w| w[1] - w[0] >= 1000), "every {gap}ms: {at:?}");
+        }
+    }
+
+    #[test]
+    fn the_last_change_is_never_dropped_and_others_do_not_wait_for_it() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut d = Debouncer::new(ms(200), ms(1000));
+        d.touch("a", t0);
+        assert_eq!(d.take_due(t0 + ms(200)), vec!["a"]);
+        // Right after a report: held until a second has passed since then, then reported.
+        d.touch("a", t0 + ms(210));
+        d.touch("b", t0 + ms(210));
+        assert_eq!(d.take_due(t0 + ms(410)), vec!["b"]);
+        assert_eq!(d.next_wait(t0 + ms(410)), Some(ms(790)));
+        assert_eq!(d.take_due(t0 + ms(1200)), vec!["a"]);
+        // After a quiet second the next change is as quick as the first one.
+        d.touch("a", t0 + ms(3000));
+        assert_eq!(d.take_due(t0 + ms(3200)), vec!["a"]);
+        assert!(d.reported.len() <= 1, "old reports are forgotten");
+    }
+
+    #[test]
+    fn while_paused_changes_wait_and_come_once_afterwards() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut d = Debouncer::new(ms(200), ms(1000));
+        d.pause(true);
+        for i in 0..50 {
+            d.touch("a", t0 + ms(i * 300));
+            assert!(d.take_due(t0 + ms(i * 300 + 250)).is_empty());
+        }
+        d.touch("b", t0 + ms(100));
+        assert_eq!(d.next_wait(t0 + ms(20_000)), None);
+        d.pause(false);
+        assert_eq!(d.next_wait(t0 + ms(20_000)), Some(ms(0)));
+        let mut due = d.take_due(t0 + ms(20_000));
+        due.sort();
+        assert_eq!(due, vec!["a", "b"]);
+        assert_eq!(d.next_wait(t0 + ms(20_000)), None);
+    }
+
+    #[test]
     fn debounce_does_not_wait_forever() {
         let t0 = Instant::now();
         let ms = Duration::from_millis;
-        let mut d = Debouncer::new(ms(200), ms(1500));
-        // A change every 100ms never becomes quiet; it is still reported after 1.5s.
-        for i in 0..14 {
+        let mut d = Debouncer::new(ms(200), ms(1000));
+        // A change every 100ms never becomes quiet; it is still reported after a second.
+        for i in 0..9 {
             d.touch("a", t0 + ms(i * 100));
             assert!(d.take_due(t0 + ms(i * 100 + 50)).is_empty());
         }
-        d.touch("a", t0 + ms(1400));
-        assert_eq!(d.next_wait(t0 + ms(1400)), Some(ms(100)));
-        assert_eq!(d.take_due(t0 + ms(1500)), vec!["a"]);
+        d.touch("a", t0 + ms(900));
+        assert_eq!(d.next_wait(t0 + ms(900)), Some(ms(100)));
+        assert_eq!(d.take_due(t0 + ms(1000)), vec!["a"]);
         // The next change starts a new wait.
-        d.touch("a", t0 + ms(1510));
-        assert!(d.take_due(t0 + ms(1600)).is_empty());
-        assert_eq!(d.take_due(t0 + ms(1710)), vec!["a"]);
+        d.touch("a", t0 + ms(1010));
+        assert!(d.take_due(t0 + ms(1990)).is_empty());
+        assert_eq!(d.take_due(t0 + ms(2000)), vec!["a"]);
     }
 
     /// Waits for a change of `location` to arrive (the watcher reports from its own thread).
-    fn changed(rx: &mpsc::Receiver<String>, location: &str) -> bool {
+    fn changed(rx: &mpsc::Receiver<Note>, location: &str) -> bool {
         let until = Instant::now() + Duration::from_secs(5);
-        while let Ok(loc) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            if loc == location {
+        while let Ok(note) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            if note == Note::Changed(location.into()) {
                 return true;
             }
         }

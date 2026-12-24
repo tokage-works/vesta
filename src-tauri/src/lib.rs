@@ -329,6 +329,7 @@ pub fn run() {
                 Ok(window) => window,
                 Err(e) => startup::fatal(&e.to_string()),
             };
+            watcher::follow_window(&window);
             context_menu::install(&window)?;
             dragdrop::install(&window)?;
             // Not fatal: without it nothing can be dropped on the window, the rest works.

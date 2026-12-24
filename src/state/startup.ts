@@ -20,6 +20,15 @@ async function openPaths(paths: string[]) {
   for (const p of paths) await openExternal(p, undefined, "select");
 }
 
+/** Reads the shown panes of a folder that changed again (a hidden one is read when it is shown). */
+export function folderChanged(location: string) {
+  const s = getState();
+  for (const { id } of T.shownTabs(s.tabs)) {
+    const at = paneLocation(s, id);
+    if (at && sameLocation(at, location)) void reloadPane(id);
+  }
+}
+
 let started = false;
 
 /** Called once at startup. */
@@ -31,13 +40,7 @@ export async function startApp() {
   // so the window always ends up usable, saving works and the caller can go on to the update check.
   const step = startupStep;
   await step("folder events", () =>
-    listen<{ location: string }>("folder-changed", (ev) => {
-      const s = getState();
-      for (const id of Object.keys(s.panes)) {
-        const at = paneLocation(s, id);
-        if (at && sameLocation(at, ev.payload.location)) void reloadPane(id);
-      }
-    }),
+    listen<{ location: string }>("folder-changed", (ev) => folderChanged(ev.payload.location)),
   );
   await step("folder views", loadViews);
   let restored = false;

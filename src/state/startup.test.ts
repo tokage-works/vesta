@@ -16,7 +16,7 @@ vi.mock("../api/backend", () => ({
 import { backend } from "../api/backend";
 import type { FolderInfo } from "../api/types";
 import { toggleShown, type Tab } from "../model/tabs";
-import { subscribe } from "./startup";
+import { folderChanged, subscribe } from "./startup";
 import { setTabs } from "./tabActions";
 import { emptyPane, getState, setState } from "./store";
 
@@ -55,5 +55,22 @@ describe("showing a hidden tab", () => {
 
     expect(backend.listFolder).toHaveBeenCalledTimes(1);
     expect(vi.mocked(backend.listFolder).mock.calls[0][0]).toBe("C:\\b");
+  });
+});
+
+describe("a folder that changed", () => {
+  it("is read again by its shown panes, not by hidden ones", async () => {
+    const same = (id: string, shown: boolean) => ({ ...tab(id, shown), location: "C:\\x" });
+    const pane = () => loadedPane("x");
+    setState({
+      tabs: { tabs: [same("a", true), same("b", false), tab("c", true)], currentId: "a" },
+      panes: { a: pane(), b: pane(), c: loadedPane("c") },
+    });
+    vi.mocked(backend.listFolder).mockClear();
+
+    folderChanged("c:\\X");
+    await vi.waitFor(() => expect(getState().panes.a.loading).toBe(false));
+
+    expect(vi.mocked(backend.listFolder).mock.calls.map((c) => c[0])).toEqual(["C:\\x"]);
   });
 });
