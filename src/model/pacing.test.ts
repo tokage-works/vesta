@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { oneAtATime, saveLater, within } from "./pacing";
+import { oneAtATime, saveLater, slots, within } from "./pacing";
 
 afterEach(() => vi.useRealTimers());
 
@@ -113,5 +113,56 @@ describe("saveLater", () => {
     await save.now();
     await vi.advanceTimersByTimeAsync(1000);
     expect(write).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("slots", () => {
+  /** Asks for a job named `name`; notes its start in `started` and keeps its `done`. */
+  function jobs(max: number, limitMs = 10_000) {
+    const ask = slots(max, limitMs);
+    const started: string[] = [];
+    const done: Record<string, () => void> = {};
+    const add = (name: string) =>
+      ask((d) => {
+        started.push(name);
+        done[name] = d;
+      });
+    return { add, started, done };
+  }
+
+  it("starts so many at once, the others in order as places come free", () => {
+    vi.useFakeTimers();
+    const j = jobs(2);
+    ["a", "b", "c", "d"].forEach(j.add);
+    expect(j.started).toEqual(["a", "b"]);
+    j.done.b();
+    j.done.b(); // a second report of the same job frees nothing more
+    expect(j.started).toEqual(["a", "b", "c"]);
+    j.done.a();
+    expect(j.started).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("never starts what was taken back before its turn (items scrolled past)", () => {
+    vi.useFakeTimers();
+    const j = jobs(8);
+    const passed = Array.from({ length: 800 }, (_, i) => j.add(`passed ${i}`));
+    passed.forEach((takeBack) => takeBack());
+    j.add("seen");
+    expect(j.started).toHaveLength(8);
+    // Those already under way keep their places until they end; the next is what is on screen.
+    j.done["passed 0"]();
+    expect(j.started.slice(8)).toEqual(["seen"]);
+  });
+
+  it("gives the place of a job that takes too long to the next one", () => {
+    vi.useFakeTimers();
+    const j = jobs(1, 10_000);
+    ["slow", "b", "c"].forEach(j.add);
+    vi.advanceTimersByTime(9_999);
+    expect(j.started).toEqual(["slow"]);
+    vi.advanceTimersByTime(1);
+    expect(j.started).toEqual(["slow", "b"]);
+    j.done.slow(); // late: its place is no longer its own
+    expect(j.started).toEqual(["slow", "b"]);
   });
 });

@@ -8,6 +8,7 @@ import { useView } from "../presenters/view";
 import { ListBase, type ViewProps } from "./pane/ListBase";
 import { buildLayout } from "../model/layout";
 import { RenameInput } from "./pane/RenameInput";
+import { ThumbImage } from "./pane/ThumbImage";
 import "../styles/pane.css";
 
 const PAD = 4;
@@ -40,19 +41,7 @@ export function ThumbnailView({ id }: ViewProps) {
         {...dropMarks(e)}
       >
         <div className="timg" style={{ width: size, height: size }}>
-          <img
-            src={thumbUrl(e.location, size, e)}
-            loading="lazy"
-            draggable={false}
-            alt=""
-            onError={(ev) => {
-              const img = ev.currentTarget;
-              if (img.dataset.fallback) return;
-              img.dataset.fallback = "1";
-              img.src = iconUrl(e.location, 32, e);
-              img.classList.add("fallback");
-            }}
-          />
+          <ThumbImage url={thumbUrl(e.location, size, e)} icon={iconUrl(e.location, 32, e)} />
         </div>
         {v.renaming === e.location ? (
           <RenameInput id={id} entry={e} part={v.renamePart} />
